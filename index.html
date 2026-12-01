@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tarrant County Wildlife Explorer</title>
+    <title>County Wildlife Explorer</title>
     <script type="importmap">
       {
         "imports": {
@@ -18,44 +18,96 @@
           "effect": "https://esm.sh/effect@4.1.7",
           "remeda": "https://esm.sh/remeda@2.62.4",
           "clsx": "https://esm.sh/clsx",
-          "tailwind-merge": "https://esm.sh/tailwind-merge@3"
+          "tailwind-merge": "https://esm.sh/tailwind-merge@3",
+          "leaflet": "https://esm.sh/leaflet@1.9.4",
+          "@turf/boolean-point-in-polygon": "https://esm.sh/@turf/boolean-point-in-polygon@7",
+          "@turf/area": "https://esm.sh/@turf/area@7",
+          "chart.js/auto": "https://esm.sh/chart.js@4/auto",
+          "@observablehq/plot": "https://esm.sh/@observablehq/plot@0.6",
+          "bigger-picture": "https://esm.sh/bigger-picture@1",
+          "iconify-icon": "https://esm.sh/iconify-icon@2",
+          "dompurify": "https://esm.sh/dompurify@3",
+          "date-fns": "https://esm.sh/date-fns@4",
+          "fuse.js": "https://esm.sh/fuse.js@7"
         }
       }
     </script>
     <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@latest/dist/basecoat.cdn.min.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@latest/dist/basecoat-compat.cdn.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bigger-picture@1/dist/bigger-picture.css" />
     <style>
       @keyframes shimmer { 0% { background-position: -200% 0; } 100% { background-position: 200% 0; } }
+      @keyframes modalIn { from { opacity: 0; transform: translateY(8px) scale(0.985); } to { opacity: 1; transform: translateY(0) scale(1); } }
       .shimmer-bg { background: linear-gradient(90deg, #e7e5e4 25%, #f5f5f4 50%, #e7e5e4 75%); background-size: 200% 100%; animation: shimmer 1.4s infinite linear; }
-      dialog.wildlife-dialog::backdrop { background: rgba(12, 10, 9, 0.7); backdrop-filter: blur(5px); }
-      dialog.wildlife-dialog[open] { display: flex; }
+      dialog.wildlife-dialog::backdrop { background: rgba(12, 10, 9, 0.65); backdrop-filter: blur(5px); }
+      dialog.wildlife-dialog[open] { display: flex; animation: modalIn 160ms ease-out; }
       .no-scrollbar::-webkit-scrollbar { display: none; }
       .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+      .leaflet-container { font-family: inherit; z-index: 1; background: #f5f5f4; }
+      .leaflet-container img.leaflet-tile { max-width: none !important; }
+      .leaflet-control-layers { border-radius: 0.65rem !important; border: 1px solid #d6d3d1 !important; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08) !important; font-size: 11px; }
+      .leaflet-bar { border-radius: 0.6rem !important; border: 1px solid #d6d3d1 !important; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08) !important; overflow: hidden; }
+      .leaflet-bar a, .leaflet-bar button.leaflet-custom-btn { display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: #fff; color: #44403c; border: 0; border-bottom: 1px solid #e7e5e4; cursor: pointer; font-size: 13px; line-height: 1; transition: background-color 140ms, color 140ms; }
+      .leaflet-bar a:last-child, .leaflet-bar button.leaflet-custom-btn:last-child { border-bottom: 0; }
+      .leaflet-bar a:hover, .leaflet-bar button.leaflet-custom-btn:hover { background: #ecfdf5; color: #047857; }
+      .leaflet-bar button.leaflet-custom-btn.is-active { background: #047857; color: #fff; }
+      .leaflet-coord-readout { border-radius: 0.45rem; border: 1px solid rgba(214, 211, 209, 0.9); background: rgba(255, 255, 255, 0.9); padding: 2px 7px; font-family: ui-monospace, monospace; font-size: 10px; color: #44403c; backdrop-filter: blur(4px); pointer-events: none; }
+      .leaflet-popup-content-wrapper { border-radius: 0.75rem; box-shadow: 0 10px 25px rgba(0, 0, 0, 0.14); }
+      .leaflet-popup-content { margin: 10px 12px; }
+      .safe-html p + p { margin-top: 0.45rem; }
+      .safe-html a { color: #047857; text-decoration: underline; }
+      .bp-wrap { z-index: 9999; }
     </style>
   </head>
 <body class="min-h-screen bg-stone-50 text-stone-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
-<div id="log" class="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center p-6 text-center">
-  <div class="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-2xl shadow-xs">🦉</div>
-  <p class="text-sm font-semibold text-stone-800">Initializing Wildlife Explorer…</p>
-  <p class="mt-1 text-xs text-stone-500">Loading biodiversity & encyclopedia modules</p>
-</div>
+<pre id="log" class="mx-auto max-w-2xl p-6 text-xs opacity-70">Loading Wildlife Explorer...</pre>
 <div id="app"></div>
 <script type="module">
+// ============================================================================
+// 🔑 MAP TILE API KEYS — INSERT YOUR API KEY(S) HERE
+// ============================================================================
+// Leave empty ("") to use free keyless fallback basemaps (OpenStreetMap,
+// Esri World Topo, Esri World Imagery, OpenTopoMap).
+// Paste an API key below to automatically unlock high-DPI / outdoor basemaps
+// in the Leaflet layer switcher on both the County Map and Species Map.
+const MAP_CONFIG = {
+  // Set to "auto" (prefers your keyed provider, otherwise OpenStreetMap)
+  // or force a keyless fallback: "osm" | "esri-topo" | "esri-sat" | "opentopo"
+  defaultBasemap: "auto",
+  apiKeys: {
+    // MapTiler (free tier): https://cloud.maptiler.com/account/keys/
+    maptiler: "",      // <-- INSERT MAPTILER API KEY HERE
+    // Stadia Maps (free tier): https://client.stadiamaps.com/
+    stadia: "",        // <-- INSERT STADIA MAPS API KEY HERE
+    // Thunderforest (free hobby tier): https://manage.thunderforest.com/
+    thunderforest: "", // <-- INSERT THUNDERFOREST API KEY HERE
+    // CARTO Basemaps (free tier): https://carto.com/basemaps/apikey/
+    carto: "",         // <-- INSERT CARTO API KEY HERE
+    // Mapbox: https://account.mapbox.com/access-tokens/
+    mapbox: "",        // <-- INSERT MAPBOX ACCESS TOKEN HERE
+  },
+};
+
 const logEl = document.getElementById("log"), appEl = document.getElementById("app");
 const fail = (label, err) => {
-  logEl.className = "mx-auto max-w-2xl p-6 text-xs text-red-600 whitespace-pre-wrap font-mono";
+  logEl.className = "mx-auto max-w-2xl p-6 text-xs text-red-600 whitespace-pre-wrap";
   logEl.textContent = `${label}: ${err?.stack || err}`;
 };
 const deps = [
   "@solidjs/signals", "solid-js", "solid-js/internal", "@solidjs/web", "@solidjs/html",
   "@tanstack/solid-query", "robot3", "effect", "remeda", "clsx", "tailwind-merge",
+  "leaflet", "@turf/boolean-point-in-polygon", "@turf/area",
+  "chart.js/auto", "@observablehq/plot", "bigger-picture",
+  "iconify-icon", "dompurify", "date-fns", "fuse.js",
 ];
 const mods = {};
 for (const name of deps) {
   try { mods[name] = await import(name); }
   catch (err) { fail(`Failed to load "${name}"`, err); throw err; }
 }
+
 try {
   const { createSignal, createMemo, createEffect, onSettled, For: SolidFor } = mods["solid-js"];
   const { render } = mods["@solidjs/web"];
@@ -66,11 +118,30 @@ try {
   const R = mods["remeda"];
   const clsx = mods["clsx"].clsx ?? mods["clsx"].default;
   const { twMerge } = mods["tailwind-merge"];
-  const cn = (...xs) => twMerge(clsx(xs));
+  const L = mods["leaflet"].default ?? mods["leaflet"];
+  const booleanPointInPolygon = mods["@turf/boolean-point-in-polygon"].default ?? mods["@turf/boolean-point-in-polygon"].booleanPointInPolygon ?? mods["@turf/boolean-point-in-polygon"];
+  const turfArea = mods["@turf/area"].default ?? mods["@turf/area"].area ?? mods["@turf/area"];
+  const Chart = mods["chart.js/auto"].default ?? mods["chart.js/auto"].Chart;
+  const Plot = mods["@observablehq/plot"];
+  const BiggerPicture = mods["bigger-picture"].default ?? mods["bigger-picture"];
+  const DOMPurify = mods["dompurify"].default ?? mods["dompurify"];
+  const { format: formatDate, formatDistanceToNow, parseISO, isValid: isValidDate } = mods["date-fns"];
+  const Fuse = mods["fuse.js"].default ?? mods["fuse.js"];
 
+  DOMPurify.addHook("afterSanitizeAttributes", (node) => {
+    if (node.tagName === "A") {
+      node.setAttribute("target", "_blank");
+      node.setAttribute("rel", "noopener noreferrer");
+    }
+  });
+  const sanitizeHtml = (raw) =>
+    DOMPurify.sanitize(String(raw ?? ""), {
+      ALLOWED_TAGS: ["b", "i", "em", "strong", "p", "br", "ul", "ol", "li", "a", "span", "sub", "sup"],
+      ALLOWED_ATTR: ["href", "target", "rel"],
+    });
+
+  const cn = (...xs) => twMerge(clsx(xs));
   const readProp = (p, k) => (typeof p[k] === "function" ? p[k]() : p[k]);
-  const resolveChildren = (c) =>
-    typeof c === "function" ? resolveChildren(c()) : Array.isArray(c) ? c.map(resolveChildren) : c;
   const callHandler = (fn, ...a) => {
     if (typeof fn !== "function") return undefined;
     const r = fn(...a);
@@ -91,9 +162,31 @@ try {
     });
   }
 
+  function SafeHtml(props) {
+    let hostEl;
+    createEffect(
+      () => readProp(props, "html"),
+      (raw) => {
+        if (hostEl) hostEl.innerHTML = sanitizeHtml(raw);
+      }
+    );
+    return html`<div
+      ref=${(el) => { hostEl = el; if (el) el.innerHTML = sanitizeHtml(readProp(props, "html")); }}
+      class=${() => cn("safe-html", readProp(props, "class"))}
+    ></div>`;
+  }
+
+  function Icon(props) {
+    return html`<iconify-icon
+      icon=${() => readProp(props, "name")}
+      width=${() => readProp(props, "size") ?? "14"}
+      height=${() => readProp(props, "size") ?? "14"}
+      class=${() => cn("inline-flex shrink-0 items-center justify-center", readProp(props, "class"))}
+    ></iconify-icon>`;
+  }
+
   const BTN_V = {
-    primary: "bg-emerald-800 text-white border-emerald-800 hover:bg-emerald-900 hover:border-emerald-900 shadow-2xs",
-    dark: "bg-stone-900 text-white border-stone-900 hover:bg-emerald-800 hover:border-emerald-800 shadow-2xs",
+    primary: "bg-stone-900 text-white border-stone-900 hover:bg-emerald-800 hover:border-emerald-800 shadow-2xs",
     outline: "bg-white text-stone-700 border-stone-300 hover:bg-stone-100 hover:text-stone-950 hover:border-stone-400 shadow-2xs",
     secondary: "bg-stone-100 text-stone-800 border-stone-200 hover:bg-stone-200 hover:text-stone-950",
     ghost: "bg-transparent text-stone-600 border-transparent hover:bg-stone-200/70 hover:text-stone-900",
@@ -102,15 +195,15 @@ try {
   function Button(props) {
     return html`<button
       type=${() => readProp(props, "type") ?? "button"}
-      title=${() => readProp(props, "title") ?? ""}
       disabled=${() => Boolean(readProp(props, "disabled"))}
+      aria-label=${() => readProp(props, "ariaLabel")}
       class=${() => cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:pointer-events-none disabled:opacity-45",
+        "inline-flex items-center justify-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors duration-150 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40 disabled:pointer-events-none disabled:opacity-45",
         BTN_V[readProp(props, "variant") ?? "primary"] ?? BTN_V.primary,
         readProp(props, "class")
       )}
       onClick=${(e) => callHandler(props.onClick, e)}
-    >${() => resolveChildren(props.children)}</button>`;
+    >${() => props.children}</button>`;
   }
 
   const BDG_V = {
@@ -124,40 +217,32 @@ try {
       "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold leading-tight",
       BDG_V[readProp(props, "variant") ?? "primary"] ?? BDG_V.primary,
       readProp(props, "class")
-    )}>${() => resolveChildren(props.children)}</span>`;
+    )}>${() => props.children}</span>`;
   }
 
-  // Recursively strip null values so Schema.optional validates cleanly against REST APIs returning null
-  const stripNulls = (v) =>
-    v === null ? undefined
-    : Array.isArray(v) ? v.map(stripNulls)
-    : typeof v === "object"
-      ? Object.fromEntries(
-          Object.entries(v)
-            .map(([k, val]) => [k, stripNulls(val)])
-            .filter(([, val]) => val !== undefined)
-        )
-      : v;
-
+  // Null-safe Effect Schema helpers
   const { Struct: St, String: S, Number: N, Boolean: B, optional: O, Array: A } = Schema;
-  const ImgRef = St({ source: S, width: O(N), height: O(N) });
+  const Nullable = (s) => (typeof Schema.NullOr === "function" ? Schema.NullOr(s) : Schema.Union([s, Schema.Null]));
+  const ON = (s) => O(Nullable(s));
+
+  const ImgRef = St({ source: S, width: ON(N), height: ON(N) });
   const WikiSummarySchema = St({
-    type: O(S), title: O(S), displaytitle: O(S), description: O(S), extract: O(S),
-    wikibase_item: O(S), timestamp: O(S),
-    coordinates: O(St({ lat: N, lon: N })),
-    thumbnail: O(ImgRef), originalimage: O(ImgRef),
-    content_urls: O(St({ desktop: O(St({ page: S })) })),
+    type: ON(S), title: ON(S), displaytitle: ON(S), description: ON(S), extract: ON(S),
+    wikibase_item: ON(S), timestamp: ON(S),
+    coordinates: ON(St({ lat: N, lon: N })),
+    thumbnail: ON(ImgRef), originalimage: ON(ImgRef),
+    content_urls: ON(St({ desktop: ON(St({ page: S })) })),
   });
   const InatSpeciesPageSchema = St({
     total_results: N, page: N, per_page: N,
     results: A(St({
       count: N,
       taxon: St({
-        id: N, name: S, rank: O(S), preferred_common_name: O(S), iconic_taxon_name: O(S),
-        wikipedia_url: O(S), observations_count: O(N), native: O(B), endemic: O(B),
-        introduced: O(B), threatened: O(B),
-        conservation_status: O(St({ status: O(S), status_name: O(S), authority: O(S) })),
-        default_photo: O(St({ medium_url: O(S), square_url: O(S), attribution: O(S) })),
+        id: N, name: S, rank: ON(S), preferred_common_name: ON(S), iconic_taxon_name: ON(S),
+        wikipedia_url: ON(S), observations_count: ON(N), native: ON(B), endemic: ON(B),
+        introduced: ON(B), threatened: ON(B),
+        conservation_status: ON(St({ status: ON(S), status_name: ON(S), authority: ON(S) })),
+        default_photo: ON(St({ medium_url: ON(S), square_url: ON(S), attribution: ON(S) })),
       }),
     })),
   });
@@ -165,7 +250,7 @@ try {
     current: St({ temperature_2m: N, relative_humidity_2m: N, wind_speed_10m: N, weather_code: N, is_day: N }),
   });
 
-  const decode = (schema, raw) => Effect.runPromise(Schema.decodeUnknownEffect(schema)(stripNulls(raw)));
+  const decode = (schema, raw) => Effect.runPromise(Schema.decodeUnknownEffect(schema)(raw));
   const reqJson = async (url, msg) => {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`${msg} (${r.status})`);
@@ -196,10 +281,269 @@ try {
     }
     return taxon?.name ? taxon.name.trim().replace(/\s+/g, "_") : null;
   };
-
   const titleCase = (s) => (s ? s.replace(/\b\w/g, (c) => c.toUpperCase()) : "");
   const formatGbifEnum = (v) => (v ? titleCase(String(v).replace(/_/g, " ").toLowerCase()) : "");
   const stripHtml = (t) => (t ? String(t).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : "");
+  const isRenderableImage = (url) => Boolean(url) && !/\.(tiff?|pdf|svg)(\?|$)/i.test(url);
+
+  function formatSightingDate(raw) {
+    if (!raw) return { label: "Unknown date", relative: "" };
+    if (/^\d{4}$/.test(String(raw))) return { label: String(raw), relative: "Historical year" };
+    try {
+      const d = parseISO(String(raw));
+      if (!isValidDate(d)) return { label: String(raw), relative: "" };
+      return { label: formatDate(d, "MMM d, yyyy"), relative: formatDistanceToNow(d, { addSuffix: true }) };
+    } catch {
+      return { label: String(raw), relative: "" };
+    }
+  }
+
+  const bboxToPolygon = (b) => ({
+    type: "Polygon",
+    coordinates: [[[b.swlng, b.swlat], [b.nelng, b.swlat], [b.nelng, b.nelat], [b.swlng, b.nelat], [b.swlng, b.swlat]]],
+  });
+
+  function computeAreaStats(geom) {
+    if (!geom) return null;
+    try {
+      const m2 = turfArea(geom);
+      if (!Number.isFinite(m2) || m2 <= 0) return null;
+      return { sqKm: Math.round(m2 / 1_000_000), sqMi: Math.round(m2 / 2_589_988.110336) };
+    } catch {
+      return null;
+    }
+  }
+
+  function isPointInCounty(lat, lng, countyGeom) {
+    if (typeof lat !== "number" || typeof lng !== "number" || !countyGeom) return null;
+    try {
+      return Boolean(booleanPointInPolygon([lng, lat], countyGeom));
+    } catch {
+      return null;
+    }
+  }
+
+  // ============================================================================
+  // Leaflet Basemap Registry, Custom Controls & Resize Helpers
+  // ============================================================================
+  function getActiveKeyedProviders() {
+    const k = MAP_CONFIG.apiKeys;
+    return [
+      k.maptiler?.trim() && "MapTiler",
+      k.stadia?.trim() && "Stadia Maps",
+      k.thunderforest?.trim() && "Thunderforest",
+      k.carto?.trim() && "CARTO",
+      k.mapbox?.trim() && "Mapbox",
+    ].filter(Boolean);
+  }
+
+  function createBasemapRegistry() {
+    const keys = MAP_CONFIG.apiKeys;
+    const basemaps = {};
+    let firstKeyedLayer = null;
+
+    const add = (label, layer, isKeyed = false) => {
+      basemaps[label] = layer;
+      if (isKeyed && !firstKeyedLayer) firstKeyedLayer = layer;
+    };
+
+    if (keys.maptiler?.trim()) {
+      const k = encodeURIComponent(keys.maptiler.trim());
+      add("MapTiler Outdoor", L.tileLayer(`https://api.maptiler.com/maps/outdoor-v2/{z}/{x}/{y}.png?key=${k}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20, crossOrigin: true,
+        attribution: '© <a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">MapTiler</a> © OpenStreetMap',
+      }), true);
+      add("MapTiler Streets", L.tileLayer(`https://api.maptiler.com/maps/streets-v4/{z}/{x}/{y}.png?key=${k}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20, crossOrigin: true,
+        attribution: '© <a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">MapTiler</a> © OpenStreetMap',
+      }), true);
+      add("MapTiler Satellite", L.tileLayer(`https://api.maptiler.com/maps/hybrid/{z}/{x}/{y}.jpg?key=${k}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20, crossOrigin: true,
+        attribution: '© <a href="https://www.maptiler.com/copyright/" target="_blank" rel="noopener">MapTiler</a> © OpenStreetMap',
+      }), true);
+    }
+
+    if (keys.stadia?.trim()) {
+      const k = encodeURIComponent(keys.stadia.trim());
+      add("Stadia Outdoors", L.tileLayer(`https://tiles.stadiamaps.com/tiles/outdoors/{z}/{x}/{y}{r}.png?api_key=${k}`, {
+        maxZoom: 20,
+        attribution: '© <a href="https://stadiamaps.com/" target="_blank" rel="noopener">Stadia Maps</a> © OpenMapTiles © OpenStreetMap',
+      }), true);
+      add("Stamen Terrain", L.tileLayer(`https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.png?api_key=${k}`, {
+        maxZoom: 18,
+        attribution: '© <a href="https://stadiamaps.com/" target="_blank" rel="noopener">Stadia Maps</a> © Stamen Design © OpenStreetMap',
+      }), true);
+    }
+
+    if (keys.thunderforest?.trim()) {
+      const k = encodeURIComponent(keys.thunderforest.trim());
+      add("Thunderforest Outdoors", L.tileLayer(`https://api.thunderforest.com/outdoors/{z}/{x}/{y}{r}.png?apikey=${k}`, {
+        maxZoom: 20,
+        attribution: '© <a href="https://www.thunderforest.com/" target="_blank" rel="noopener">Thunderforest</a> © OpenStreetMap',
+      }), true);
+      add("Thunderforest Landscape", L.tileLayer(`https://api.thunderforest.com/landscape/{z}/{x}/{y}{r}.png?apikey=${k}`, {
+        maxZoom: 20,
+        attribution: '© <a href="https://www.thunderforest.com/" target="_blank" rel="noopener">Thunderforest</a> © OpenStreetMap',
+      }), true);
+    }
+
+    if (keys.carto?.trim()) {
+      const k = encodeURIComponent(keys.carto.trim());
+      add("CARTO Voyager", L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png?key=${k}`, {
+        maxZoom: 20,
+        attribution: '© <a href="https://carto.com/" target="_blank" rel="noopener">CARTO</a> © OpenStreetMap',
+      }), true);
+      add("CARTO Positron", L.tileLayer(`https://basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key=${k}`, {
+        maxZoom: 20,
+        attribution: '© <a href="https://carto.com/" target="_blank" rel="noopener">CARTO</a> © OpenStreetMap',
+      }), true);
+    }
+
+    if (keys.mapbox?.trim()) {
+      const k = encodeURIComponent(keys.mapbox.trim());
+      add("Mapbox Outdoors", L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/outdoors-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${k}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20,
+        attribution: '© <a href="https://www.mapbox.com/" target="_blank" rel="noopener">Mapbox</a> © OpenStreetMap',
+      }), true);
+      add("Mapbox Satellite", L.tileLayer(`https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/512/{z}/{x}/{y}@2x?access_token=${k}`, {
+        tileSize: 512, zoomOffset: -1, maxZoom: 20,
+        attribution: '© <a href="https://www.mapbox.com/" target="_blank" rel="noopener">Mapbox</a> © OpenStreetMap',
+      }), true);
+    }
+
+    const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>',
+    });
+    const esriTopo = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Tiles © Esri — Esri, Garmin, USGS, NPS",
+    });
+    const esriSat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {
+      maxZoom: 18,
+      attribution: "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics",
+    });
+    const openTopo = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+      maxZoom: 17,
+      attribution: '© <a href="https://opentopomap.org" target="_blank" rel="noopener">OpenTopoMap</a> © OpenStreetMap',
+    });
+
+    add("OpenStreetMap", osm);
+    add("Esri World Topo", esriTopo);
+    add("Esri Satellite", esriSat);
+    add("OpenTopoMap", openTopo);
+
+    const forced = {
+      osm,
+      "esri-topo": esriTopo,
+      "esri-sat": esriSat,
+      opentopo: openTopo,
+    }[MAP_CONFIG.defaultBasemap];
+
+    return {
+      basemaps,
+      defaultLayer: forced || firstKeyedLayer || osm,
+    };
+  }
+
+  function setupLeafletPanes(map) {
+    const countyPane = map.createPane("countyPane");
+    countyPane.style.zIndex = "350";
+    countyPane.style.pointerEvents = "none";
+
+    const densityPane = map.createPane("densityPane");
+    densityPane.style.zIndex = "380";
+    densityPane.style.pointerEvents = "none";
+
+    const sightingsPane = map.createPane("sightingsPane");
+    sightingsPane.style.zIndex = "450";
+  }
+
+  function attachMapControls(map, { onFitCounty, onFitSightings }) {
+    L.control.scale({ imperial: true, metric: true, position: "bottomleft" }).addTo(map);
+
+    const ActionBar = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd() {
+        const container = L.DomUtil.create("div", "leaflet-bar leaflet-control");
+        L.DomEvent.disableClickPropagation(container);
+        L.DomEvent.disableScrollPropagation(container);
+
+        const fitCountyBtn = L.DomUtil.create("button", "leaflet-custom-btn", container);
+        fitCountyBtn.type = "button";
+        fitCountyBtn.title = "Reset view to county boundary";
+        fitCountyBtn.setAttribute("aria-label", "Reset view to county boundary");
+        fitCountyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>`;
+        fitCountyBtn.addEventListener("click", () => onFitCounty?.());
+
+        if (onFitSightings) {
+          const fitPtsBtn = L.DomUtil.create("button", "leaflet-custom-btn", container);
+          fitPtsBtn.type = "button";
+          fitPtsBtn.title = "Zoom to plotted sightings";
+          fitPtsBtn.setAttribute("aria-label", "Zoom to plotted sightings");
+          fitPtsBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>`;
+          fitPtsBtn.addEventListener("click", () => onFitSightings());
+        }
+
+        const scrollBtn = L.DomUtil.create("button", "leaflet-custom-btn", container);
+        scrollBtn.type = "button";
+        scrollBtn.title = "Toggle scroll-wheel zoom";
+        scrollBtn.setAttribute("aria-label", "Toggle scroll-wheel zoom");
+        const syncScrollBtn = () => {
+          const enabled = map.scrollWheelZoom.enabled();
+          scrollBtn.classList.toggle("is-active", enabled);
+          scrollBtn.title = enabled ? "Scroll-wheel zoom: ON (click to lock)" : "Scroll-wheel zoom: OFF (click to enable)";
+          scrollBtn.innerHTML = enabled
+            ? `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>`
+            : `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+        };
+        syncScrollBtn();
+        scrollBtn.addEventListener("click", () => {
+          if (map.scrollWheelZoom.enabled()) map.scrollWheelZoom.disable();
+          else map.scrollWheelZoom.enable();
+          syncScrollBtn();
+        });
+
+        return container;
+      },
+    });
+    new ActionBar().addTo(map);
+
+    const CoordControl = L.Control.extend({
+      options: { position: "bottomright" },
+      onAdd() {
+        const el = L.DomUtil.create("div", "leaflet-coord-readout hidden sm:block");
+        el.textContent = "Hover map for coords";
+        this._el = el;
+        return el;
+      },
+      update(latlng) {
+        if (!this._el) return;
+        this._el.textContent = latlng ? `${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)}` : "Hover map for coords";
+      },
+    });
+    const coordCtl = new CoordControl().addTo(map);
+    map.on("mousemove", (e) => coordCtl.update(e.latlng));
+    map.on("mouseout", () => coordCtl.update(null));
+  }
+
+  function observeMapContainer(mapEl, map, onFirstSized) {
+    let wasZero = mapEl.clientWidth === 0 || mapEl.clientHeight === 0;
+    const ro = new ResizeObserver(() => {
+      if (!map) return;
+      const w = mapEl.clientWidth, h = mapEl.clientHeight;
+      if (w > 0 && h > 0) {
+        map.invalidateSize({ pan: false });
+        if (wasZero) {
+          wasZero = false;
+          onFirstSized?.();
+        }
+      }
+    });
+    ro.observe(mapEl);
+    return () => ro.disconnect();
+  }
+
   const formatWeatherCode = (c, d) =>
     c === 0 ? (d ? "☀️ Clear Sky" : "🌙 Clear Night")
     : c <= 3 ? (d ? "⛅ Partly Cloudy" : "☁️ Cloudy Night")
@@ -217,9 +561,11 @@ try {
     TN: "Tennessee", TX: "Texas", UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington",
     WV: "West_Virginia", WI: "Wisconsin", WY: "Wyoming", DC: "District_of_Columbia",
   };
+  const US_STATE_NAMES = Object.fromEntries(
+    Object.values(US_STATES).map((v) => [v.replace(/_/g, " ").toLowerCase(), v])
+  );
   const MONTH_LABELS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
   const SKIP_SECTIONS = new Set(["references", "external links", "see also", "further reading", "notes", "bibliography", "citations", "sources", "footnotes"]);
-
   function parseWikiSections(text) {
     if (!text) return [];
     const sections = [];
@@ -233,7 +579,7 @@ try {
       const m = line.match(/^==+\s*(.+?)\s*==+$/);
       if (m) {
         if ((line.match(/^=+/)?.[0]?.length || 2) === 2) { flush(); title = m[1].trim(); }
-        else buf.push(`\n${m[1].trim()}`);
+        else buf.push(`\n▸ ${m[1].trim()}`);
       } else buf.push(line);
     }
     flush();
@@ -253,25 +599,24 @@ try {
     ["Fungi", "Fungi", "🍄", "bg-purple-100/95 text-purple-900 border-purple-300"],
   ].map(([id, label, icon, cls]) => ({ id, label, icon, cls }));
   const ICONIC_COLORS = Object.fromEntries(TAXON_GROUPS.filter((g) => g.cls).map((g) => [g.id, g.cls]));
-  const ICONIC_EMOJI = Object.fromEntries(TAXON_GROUPS.map((g) => [g.id, g.icon]));
-
+  const DEFAULT_BBOX = { swlat: 32.55, swlng: -97.55, nelat: 33.0, nelng: -97.03 };
   const DEFAULT_COUNTY = {
     id: 2444, name: "Tarrant County", display_name: "Tarrant County, TX, US",
-    lat: 32.7714, lng: -97.2915, bbox: { swlat: 32.55, swlng: -97.55, nelat: 33.0, nelng: -97.03 },
+    lat: 32.7714, lng: -97.2915, bbox: DEFAULT_BBOX, geometry: bboxToPolygon(DEFAULT_BBOX),
   };
   const QUICK_COUNTIES = [
     "Tarrant County, TX", "Dallas County, TX", "Travis County, TX", "Bexar County, TX",
     "Harris County, TX", "Boulder County, CO", "Cook County, IL", "King County, WA",
   ];
   const IUCN_QID_MAP = {
-    Q211005: { code: "LC", label: "Least Concern", color: "bg-emerald-100 text-emerald-800" },
-    Q719675: { code: "NT", label: "Near Threatened", color: "bg-lime-100 text-lime-800" },
-    Q278113: { code: "VU", label: "Vulnerable", color: "bg-amber-100 text-amber-900" },
-    Q11394: { code: "EN", label: "Endangered", color: "bg-orange-100 text-orange-900" },
-    Q219127: { code: "CR", label: "Critically Endangered", color: "bg-red-100 text-red-900" },
-    Q239509: { code: "EW", label: "Extinct in the Wild", color: "bg-purple-100 text-purple-900" },
-    Q237350: { code: "EX", label: "Extinct", color: "bg-stone-200 text-stone-800" },
-    Q3245245: { code: "DD", label: "Data Deficient", color: "bg-stone-100 text-stone-700" },
+    Q211005: { code: "LC", label: "Least Concern", color: "bg-emerald-100 text-emerald-800 border-emerald-300" },
+    Q719675: { code: "NT", label: "Near Threatened", color: "bg-lime-100 text-lime-800 border-lime-300" },
+    Q278113: { code: "VU", label: "Vulnerable", color: "bg-amber-100 text-amber-900 border-amber-300" },
+    Q11394: { code: "EN", label: "Endangered", color: "bg-orange-100 text-orange-900 border-orange-300" },
+    Q219127: { code: "CR", label: "Critically Endangered", color: "bg-red-100 text-red-900 border-red-300" },
+    Q239509: { code: "EW", label: "Extinct in the Wild", color: "bg-purple-100 text-purple-900 border-purple-300" },
+    Q237350: { code: "EX", label: "Extinct", color: "bg-stone-200 text-stone-800 border-stone-300" },
+    Q3245245: { code: "DD", label: "Data Deficient", color: "bg-stone-100 text-stone-700 border-stone-300" },
   };
 
   const gbifBoxParams = (b) => `decimalLatitude=${b.swlat},${b.nelat}&decimalLongitude=${b.swlng},${b.nelng}`;
@@ -289,7 +634,8 @@ try {
           nelat: Math.max(...coords.map((c) => c[1])), nelng: Math.max(...coords.map((c) => c[0])),
         }
       : { swlat: lat - 0.25, swlng: lng - 0.25, nelat: lat + 0.25, nelng: lng + 0.25 };
-    return { id: place.id, name: place.name, display_name: place.display_name || place.name, lat, lng, bbox };
+    const geometry = place.geometry_geojson || place.bounding_box_geojson || bboxToPolygon(bbox);
+    return { id: place.id, name: place.name, display_name: place.display_name || place.name, lat, lng, bbox, geometry };
   }
 
   async function searchCounties(q) {
@@ -310,8 +656,6 @@ try {
     if (searchText?.trim()) p.set("q", searchText.trim());
     if (statusFilter === "threatened") p.set("threatened", "true");
     if (statusFilter === "native") p.set("native", "true");
-    if (statusFilter === "endemic") p.set("endemic", "true");
-    if (statusFilter === "introduced") p.set("introduced", "true");
     return decode(InatSpeciesPageSchema, await reqJson(`https://api.inaturalist.org/v1/observations/species_counts?${p}`, "iNaturalist species_counts failed"));
   }
 
@@ -344,8 +688,9 @@ try {
     const display = county.display_name || county.name || "";
     const parts = display.split(",").map((p) => p.trim()).filter(Boolean);
     let slug = county.name?.trim().replace(/\s+/g, "_");
-    if (parts.length >= 2 && US_STATES[parts[1].toUpperCase()]) {
-      slug = `${parts[0].replace(/\s+/g, "_")},_${US_STATES[parts[1].toUpperCase()]}`;
+    if (parts.length >= 2) {
+      const stateKey = US_STATES[parts[1].toUpperCase()] || US_STATE_NAMES[parts[1].toLowerCase()];
+      if (stateKey) slug = `${parts[0].replace(/\s+/g, "_")},_${stateKey}`;
     }
     return fetchWikiSummary(slug, [display, county.name]);
   }
@@ -389,14 +734,17 @@ try {
       mJson?.items ?? [],
       R.filter((i) => i.type === "image" && i.srcset?.length > 0),
       R.map((i) => {
-        const s = i.srcset[i.srcset.length - 1]?.src;
+        const thumb = i.srcset[0]?.src;
+        const full = i.srcset[i.srcset.length - 1]?.src || thumb;
+        const norm = (u) => (u?.startsWith("//") ? `https:${u}` : u);
         return {
           title: i.title?.replace(/^File:/, "") || "Wikipedia media",
-          src: s?.startsWith("//") ? `https:${s}` : s,
+          thumb: norm(thumb),
+          src: norm(full),
           caption: stripHtml(i.caption?.text || ""),
         };
       }),
-      R.filter((m) => Boolean(m.src) && !/\.svg$/i.test(m.src)),
+      R.filter((m) => isRenderableImage(m.thumb)),
       R.take(16)
     );
     const relatedPages = R.pipe(
@@ -441,22 +789,22 @@ try {
     );
     return {
       match, effectiveKey: key, backbone,
-      vernaculars: R.pipe(vern?.results ?? [], R.filter((v) => v.vernacularName), R.uniqueBy((v) => `${v.vernacularName.toLowerCase()}-${v.language || ""}`), R.take(16)),
+      vernaculars: R.pipe(vern?.results ?? [], R.filter((v) => v.vernacularName), R.uniqueBy((v) => `${v.vernacularName.toLowerCase()}-${v.language || ""}`), R.take(24)),
       distributions: R.pipe(dist?.results ?? [], R.filter((d) => d.locality || d.country || d.establishmentMeans || d.threatStatus), R.uniqueBy((d) => `${d.locality || ""}-${d.country || ""}-${d.establishmentMeans || ""}`), R.take(12)),
       profiles: R.pipe(prof?.results ?? [], R.filter((p) => p.habitat || p.lifeForm || p.livingPeriod || p.marine !== undefined || p.freshwater !== undefined || p.terrestrial !== undefined || p.sizeInMillimeter || p.massInGram), R.take(6)),
       descriptions: R.pipe(
         desc?.results ?? [],
         R.filter((d) => d.description && (!d.language || /^(en|eng)$/i.test(d.language))),
-        R.map((d) => ({ type: d.type || "Description", text: stripHtml(d.description), source: d.source || "GBIF ChecklistBank" })),
-        R.filter((d) => d.text.length > 20),
-        R.uniqueBy((d) => d.text.slice(0, 80)),
+        R.map((d) => ({ type: d.type || "Description", html: d.description, plain: stripHtml(d.description), source: d.source || "GBIF ChecklistBank" })),
+        R.filter((d) => d.plain.length > 20),
+        R.uniqueBy((d) => d.plain.slice(0, 80)),
         R.take(6)
       ),
-      synonyms: R.pipe(syn?.results ?? [], R.filter((s) => s.scientificName), R.uniqueBy((s) => (s.canonicalName || s.scientificName).toLowerCase()), R.take(16)),
+      synonyms: R.pipe(syn?.results ?? [], R.filter((s) => s.scientificName), R.uniqueBy((s) => (s.canonicalName || s.scientificName).toLowerCase()), R.take(24)),
       media: R.pipe(
         mediaRes?.results ?? [],
-        R.filter((m) => m.identifier && (!m.type || m.type === "StillImage")),
-        R.map((m) => ({ src: m.identifier, title: m.title || m.description || m.creator || "GBIF Taxon Media", creator: m.creator || m.publisher || null, license: m.license || null })),
+        R.filter((m) => isRenderableImage(m.identifier) && (!m.type || m.type === "StillImage")),
+        R.map((m) => ({ thumb: m.identifier, src: m.identifier, title: m.title || m.description || m.creator || "GBIF Taxon Media", creator: m.creator || m.publisher || null, license: m.license || null })),
         R.uniqueBy((m) => m.src),
         R.take(10)
       ),
@@ -465,19 +813,24 @@ try {
 
   async function fetchGbifCountyAnalytics(gbifKey, bbox) {
     if (!gbifKey || !bbox) return null;
-    const json = await optJson(`https://api.gbif.org/v1/occurrence/search?taxonKey=${gbifKey}&${gbifBoxParams(bbox)}&limit=0&facet=basisOfRecord&facet=month&facet=year&facet=institutionCode&facetLimit=15`);
+    const json = await optJson(`https://api.gbif.org/v1/occurrence/search?taxonKey=${gbifKey}&${gbifBoxParams(bbox)}&limit=0&facet=basisOfRecord&facet=month&facet=year&facet=institutionCode&facetLimit=50`);
     if (!json) return null;
     const byField = (name) => json.facets?.find((f) => f.field === name)?.counts ?? [];
     const rawMonths = byField("MONTH");
     const monthCounts = MONTH_LABELS.map((month, i) => ({ month, count: rawMonths.find((c) => c.name === String(i + 1))?.count ?? 0 }));
     const maxM = Math.max(1, ...monthCounts.map((m) => m.count));
-    const peakMonthObj = R.firstBy(monthCounts, [(m) => m.count, "desc"]);
-    const years = byField("YEAR").map((y) => Number(y.name)).filter((y) => !Number.isNaN(y));
+    const yearCounts = byField("YEAR")
+      .map((y) => ({ year: Number(y.name), count: y.count }))
+      .filter((y) => Number.isFinite(y.year) && y.year >= 1800 && y.year <= 2100)
+      .sort((a, b) => a.year - b.year);
+    const years = yearCounts.map((y) => y.year);
+    const basis = byField("BASIS_OF_RECORD");
+    const basisTotal = Math.max(1, basis.reduce((acc, b) => acc + b.count, 0));
     return {
       total: json.count ?? 0,
-      basis: byField("BASIS_OF_RECORD"),
-      monthCounts: monthCounts.map((m) => ({ ...m, pct: Math.round((m.count / maxM) * 100), isPeak: m.count > 0 && m.count === maxM })),
-      peakMonth: peakMonthObj?.count > 0 ? peakMonthObj.month : null,
+      basis: basis.map((b) => ({ ...b, pct: Math.round((b.count / basisTotal) * 100) })),
+      monthCounts: monthCounts.map((m) => ({ ...m, pct: Math.round((m.count / maxM) * 100) })),
+      yearCounts,
       minYear: years.length ? Math.min(...years) : null,
       maxYear: years.length ? Math.max(...years) : null,
       institutions: byField("INSTITUTION_CODE").slice(0, 8),
@@ -508,7 +861,7 @@ try {
     return out;
   }
 
-  async function fetchModalSightingsPage({ placeId, taxonId, gbifKey, bbox, pageParam, sourceFilter = "all" }) {
+  async function fetchModalSightingsPage({ placeId, taxonId, gbifKey, bbox, countyGeom, pageParam, sourceFilter = "all" }) {
     const wantInat = sourceFilter === "all" || sourceFilter === "inat";
     const wantGbif = sourceFilter === "all" || sourceFilter === "gbif" || sourceFilter === "gbif-specimens";
     const inatPerPage = sourceFilter === "inat" ? 16 : 10;
@@ -519,29 +872,55 @@ try {
       : null;
     const [inatJson, gbifJson] = await Promise.all([
       inatUrl ? optJson(inatUrl, { results: [], total_results: 0 }) : { results: [], total_results: 0 },
-      gbifUrl ? optJson(gbifUrl, { results: [], endOfRecords: true }) : { results: [], endOfRecords: true },
+      gbifUrl ? optJson(gbifUrl, { results: [], endOfRecords: true, count: 0 }) : { results: [], endOfRecords: true, count: 0 },
     ]);
-    const inatObs = (inatJson.results || []).map((o) => ({
-      source: "iNaturalist", id: `inat-${o.id}`,
-      observedOn: o.observed_on || o.created_at?.slice(0, 10) || "Unknown date",
-      observer: o.user?.name || o.user?.login || "iNat Observer",
-      placeGuess: o.place_guess || "County observation",
-      quality: o.quality_grade || "casual",
-      photoUrl: o.photos?.[0]?.url?.replace("square", "medium") || null,
-      url: o.uri || `https://www.inaturalist.org/observations/${o.id}`,
-      basis: o.description ? o.description.slice(0, 140) : null, coords: null,
-    }));
-    const gbifObs = (gbifJson.results || []).map((g) => ({
-      source: "GBIF", id: `gbif-${g.key}`,
-      observedOn: g.eventDate?.slice(0, 10) || (g.year ? String(g.year) : "Historical record"),
-      observer: [g.institutionCode, g.collectionCode].filter(Boolean).join(" / ") || g.datasetName || g.recordedBy || "GBIF Record",
-      placeGuess: g.locality || [g.county, g.stateProvince].filter(Boolean).join(", ") || "County bounding box",
-      quality: formatGbifEnum(g.basisOfRecord) || "Occurrence",
-      photoUrl: g.media?.find((m) => m.identifier)?.identifier || null,
-      url: `https://www.gbif.org/occurrence/${g.key}`,
-      basis: [g.catalogNumber && `Cat #${g.catalogNumber}`, g.recordedBy && `Rec: ${g.recordedBy}`, g.license?.replace(/_/g, " ")].filter(Boolean).join(" · ") || null,
-      coords: typeof g.decimalLatitude === "number" && typeof g.decimalLongitude === "number" ? `${g.decimalLatitude.toFixed(3)}, ${g.decimalLongitude.toFixed(3)}` : null,
-    }));
+    const inatObs = (inatJson.results || []).map((o) => {
+      let lat = null, lng = null;
+      if (Array.isArray(o.geojson?.coordinates) && o.geojson.coordinates.length >= 2) {
+        lng = Number(o.geojson.coordinates[0]); lat = Number(o.geojson.coordinates[1]);
+      } else if (o.location) {
+        const [a, b] = String(o.location).split(",").map(Number);
+        if (Number.isFinite(a) && Number.isFinite(b)) { lat = a; lng = b; }
+      }
+      const rawDate = o.observed_on || o.created_at?.slice(0, 10) || null;
+      const thumb = o.photos?.[0]?.url?.replace("square", "medium") || null;
+      const fullImg = o.photos?.[0]?.url?.replace("square", "large") || thumb;
+      return {
+        source: "iNaturalist", id: `inat-${o.id}`,
+        observedOn: rawDate || "Unknown date",
+        dateFmt: formatSightingDate(rawDate),
+        observer: o.user?.name || o.user?.login || "iNat Observer",
+        placeGuess: o.place_guess || "County observation",
+        quality: o.quality_grade === "research" ? "Research Grade" : o.quality_grade === "needs_id" ? "Needs ID" : "Casual",
+        qualityRaw: o.quality_grade || "casual",
+        photoUrl: thumb, fullPhotoUrl: fullImg,
+        url: o.uri || `https://www.inaturalist.org/observations/${o.id}`,
+        basisHtml: o.description || null,
+        lat, lng, inPolygon: true,
+        coords: typeof lat === "number" && typeof lng === "number" ? `${lat.toFixed(3)}, ${lng.toFixed(3)}` : null,
+      };
+    });
+    const gbifObs = (gbifJson.results || []).map((g) => {
+      const mediaImg = g.media?.find((m) => isRenderableImage(m.identifier))?.identifier || null;
+      const lat = typeof g.decimalLatitude === "number" ? g.decimalLatitude : null;
+      const lng = typeof g.decimalLongitude === "number" ? g.decimalLongitude : null;
+      const inPoly = isPointInCounty(lat, lng, countyGeom);
+      const rawDate = g.eventDate?.slice(0, 10) || (g.year ? String(g.year) : null);
+      return {
+        source: "GBIF", id: `gbif-${g.key}`,
+        observedOn: rawDate || "Historical record",
+        dateFmt: formatSightingDate(rawDate),
+        observer: [g.institutionCode, g.collectionCode].filter(Boolean).join(" / ") || g.datasetName || g.recordedBy || "GBIF Record",
+        placeGuess: g.locality || [g.county, g.stateProvince].filter(Boolean).join(", ") || "County bounding box",
+        quality: formatGbifEnum(g.basisOfRecord) || "Occurrence",
+        qualityRaw: g.basisOfRecord || "",
+        photoUrl: mediaImg, fullPhotoUrl: mediaImg,
+        url: `https://www.gbif.org/occurrence/${g.key}`,
+        basisHtml: [g.catalogNumber && `Cat #${g.catalogNumber}`, g.recordedBy && `Rec: ${g.recordedBy}`, g.license?.replace(/_/g, " ")].filter(Boolean).join(" · ") || null,
+        lat, lng, inPolygon: inPoly,
+        coords: typeof lat === "number" && typeof lng === "number" ? `${lat.toFixed(3)}, ${lng.toFixed(3)}` : null,
+      };
+    });
     const hasMore = (wantInat && pageParam * inatPerPage < (inatJson.total_results || 0)) || (wantGbif && gbifKey && !gbifJson.endOfRecords);
     return { items: [...inatObs, ...gbifObs], inatTotal: inatJson.total_results || 0, gbifTotal: gbifJson.count || 0, nextPage: hasMore ? pageParam + 1 : undefined };
   }
@@ -573,28 +952,492 @@ try {
     return [snap, service.send];
   }
 
-  const useInfiniteSentinel = (getEl, query, { root, rootMargin } = {}) =>
+  const useInfiniteSentinel = (getEl, query, { root, rootMargin } = {}) => {
+    let isVisible = false;
+    const maybeFetch = () => {
+      if (isVisible && !query.isPending && query.hasNextPage && !query.isFetchingNextPage) {
+        query.fetchNextPage();
+      }
+    };
     onSettled(() => {
       const el = getEl(), rEl = root?.();
       if (!el || (root && !rEl)) return;
       const ob = new IntersectionObserver(([e]) => {
-        if (e?.isIntersecting && !query.isPending && query.hasNextPage && !query.isFetchingNextPage) query.fetchNextPage();
+        isVisible = Boolean(e?.isIntersecting);
+        maybeFetch();
       }, { root: rEl, rootMargin });
       ob.observe(el);
       return () => ob.disconnect();
     });
+    createEffect(
+      () => [query.isPending, query.isFetchingNextPage, query.hasNextPage],
+      () => { queueMicrotask(maybeFetch); }
+    );
+  };
 
   const queryClient = new QueryClient({
     defaultOptions: { queries: { staleTime: 6e5, gcTime: 18e5, retry: 1, refetchOnWindowFocus: false } },
   });
 
+  function CountyMapPanel(props) {
+    let mapEl, map = null, layerControl = null;
+    let polyLayer = null, inatGridLayer = null, inatHeatLayer = null, gbifAllLayer = null;
+    let isSyncing = false;
+    let lastFittedCountyId = null;
+    const overlayState = { grid: true, heat: false, gbifAll: false, boundary: true };
+    const county = () => readProp(props, "county");
+    const keyedProviders = getActiveKeyedProviders();
+
+    const fitCountyBounds = (animate = true) => {
+      if (!map) return;
+      const b = polyLayer?.getBounds();
+      if (b?.isValid()) map.fitBounds(b, { padding: [22, 22], maxZoom: 12, animate });
+      else if (county()) map.setView([county().lat, county().lng], 10, { animate });
+    };
+
+    const syncCountyLayers = (c) => {
+      if (!map || !c) return;
+      isSyncing = true;
+      try {
+        for (const [lyr] of [[polyLayer], [inatGridLayer], [inatHeatLayer], [gbifAllLayer]]) {
+          if (lyr) {
+            layerControl?.removeLayer(lyr);
+            if (map.hasLayer(lyr)) map.removeLayer(lyr);
+          }
+        }
+
+        const geom = c.geometry || bboxToPolygon(c.bbox);
+        polyLayer = L.geoJSON(geom, {
+          pane: "countyPane",
+          interactive: false,
+          style: { color: "#047857", weight: 2.5, fillColor: "#10b981", fillOpacity: 0.08 },
+        });
+        inatGridLayer = L.tileLayer(
+          `https://api.inaturalist.org/v1/grid/{z}/{x}/{y}.png?place_id=${c.id}&verifiable=true`,
+          { pane: "densityPane", opacity: 0.74, attribution: "iNaturalist Grid" }
+        );
+        inatHeatLayer = L.tileLayer(
+          `https://api.inaturalist.org/v1/heatmap/{z}/{x}/{y}.png?place_id=${c.id}&verifiable=true`,
+          { pane: "densityPane", opacity: 0.65, attribution: "iNaturalist Heatmap" }
+        );
+        gbifAllLayer = L.tileLayer(
+          "https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?srs=EPSG:3857&style=purpleYellow.point",
+          { pane: "densityPane", opacity: 0.72, attribution: "GBIF Density" }
+        );
+
+        if (overlayState.boundary) polyLayer.addTo(map);
+        if (overlayState.grid) inatGridLayer.addTo(map);
+        if (overlayState.heat) inatHeatLayer.addTo(map);
+        if (overlayState.gbifAll) gbifAllLayer.addTo(map);
+
+        layerControl?.addOverlay(inatGridLayer, "iNat Observation Grid");
+        layerControl?.addOverlay(inatHeatLayer, "iNat Heatmap");
+        layerControl?.addOverlay(gbifAllLayer, "GBIF All Occurrences");
+        layerControl?.addOverlay(polyLayer, "County Boundary");
+
+        const shouldAnimate = lastFittedCountyId !== null && lastFittedCountyId !== c.id;
+        lastFittedCountyId = c.id;
+        fitCountyBounds(shouldAnimate);
+      } finally {
+        isSyncing = false;
+      }
+    };
+
+    onSettled(() => {
+      if (!mapEl) return;
+      const { basemaps, defaultLayer } = createBasemapRegistry();
+      map = L.map(mapEl, {
+        scrollWheelZoom: false,
+        preferCanvas: true,
+        layers: [defaultLayer],
+      });
+      setupLeafletPanes(map);
+      attachMapControls(map, { onFitCounty: () => fitCountyBounds(true) });
+      layerControl = L.control.layers(basemaps, {}, { position: "topright", collapsed: true }).addTo(map);
+
+      map.on("overlayadd", (e) => {
+        if (isSyncing) return;
+        if (e.layer === inatGridLayer) overlayState.grid = true;
+        else if (e.layer === inatHeatLayer) overlayState.heat = true;
+        else if (e.layer === gbifAllLayer) overlayState.gbifAll = true;
+        else if (e.layer === polyLayer) overlayState.boundary = true;
+      });
+      map.on("overlayremove", (e) => {
+        if (isSyncing) return;
+        if (e.layer === inatGridLayer) overlayState.grid = false;
+        else if (e.layer === inatHeatLayer) overlayState.heat = false;
+        else if (e.layer === gbifAllLayer) overlayState.gbifAll = false;
+        else if (e.layer === polyLayer) overlayState.boundary = false;
+      });
+
+      syncCountyLayers(county());
+      const stopResize = observeMapContainer(mapEl, map, () => fitCountyBounds(false));
+      const t = setTimeout(() => { map?.invalidateSize({ pan: false }); }, 140);
+      return () => {
+        clearTimeout(t);
+        stopResize();
+        if (map) { map.remove(); map = null; }
+      };
+    });
+
+    createEffect(county, syncCountyLayers);
+
+    return html`
+      <div class="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-3.5 py-2 text-xs">
+          <div class="flex flex-wrap items-center gap-2 font-semibold text-stone-700">
+            <${Icon} name="lucide:map" size="14" class="text-emerald-700" />
+            <span>County Boundary & Live Biodiversity Tile Layers</span>
+            ${keyedProviders.length
+              ? html`<span class="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-medium text-emerald-800">${keyedProviders.join(" · ")}</span>`
+              : html`<span class="rounded-full border border-stone-200 bg-white px-2 py-0.5 text-[10px] font-normal text-stone-500" title="Insert a MapTiler, Stadia, Thunderforest, CARTO, or Mapbox key in MAP_CONFIG.apiKeys">Keyless Basemaps (add API key in MAP_CONFIG)</span>`}
+          </div>
+          <div class="flex items-center gap-3 text-[11px] text-stone-500">
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-xs border border-emerald-700 bg-emerald-500/20"></span>County Polygon</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-xs bg-amber-500/80"></span>iNat Grid</span>
+            <span class="hidden text-stone-400 sm:inline">Switch layers ↗</span>
+          </div>
+        </div>
+        <div ref=${(el) => (mapEl = el)} class="h-72 w-full bg-stone-100"></div>
+      </div>
+    `;
+  }
+
+  function MonthlyPhenologyChart(props) {
+    let canvasEl, chart = null;
+    createEffect(
+      () => readProp(props, "months"),
+      (months) => {
+        if (chart) { chart.destroy(); chart = null; }
+        if (!canvasEl || !months?.length) return;
+        chart = new Chart(canvasEl, {
+          type: "bar",
+          data: {
+            labels: months.map((m) => m.month),
+            datasets: [{
+              label: "GBIF Records",
+              data: months.map((m) => m.count),
+              backgroundColor: "rgba(79, 70, 229, 0.78)",
+              hoverBackgroundColor: "rgba(5, 150, 105, 0.9)",
+              borderRadius: 4,
+              borderSkipped: false,
+            }],
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: (ctx) => ` ${Number(ctx.parsed.y || 0).toLocaleString()} occurrences`,
+                },
+              },
+            },
+            scales: {
+              y: { beginAtZero: true, grid: { color: "rgba(0,0,0,0.05)" }, ticks: { precision: 0, font: { size: 10 } } },
+              x: { grid: { display: false }, ticks: { font: { size: 10 } } },
+            },
+          },
+        });
+      }
+    );
+    onSettled(() => {
+      return () => {
+        if (chart) { chart.destroy(); chart = null; }
+      };
+    });
+    return html`<div class="h-36 w-full"><canvas ref=${(el) => (canvasEl = el)}></canvas></div>`;
+  }
+
+  function YearlyTrendPlot(props) {
+    let hostEl;
+    createEffect(
+      () => readProp(props, "years"),
+      (years) => {
+        if (!hostEl) return;
+        hostEl.replaceChildren();
+        if (!years?.length) return;
+        const marks = years.length > 1
+          ? [
+              Plot.ruleY([0]),
+              Plot.areaY(years, { x: "year", y: "count", fill: "#4f46e5", fillOpacity: 0.14, curve: "monotone-x" }),
+              Plot.lineY(years, { x: "year", y: "count", stroke: "#4f46e5", strokeWidth: 2, curve: "monotone-x" }),
+              Plot.dot(years, { x: "year", y: "count", fill: "#4f46e5", r: 2.5, tip: true }),
+            ]
+          : [
+              Plot.ruleY([0]),
+              Plot.dot(years, { x: "year", y: "count", fill: "#4f46e5", r: 4, tip: true }),
+            ];
+        const svg = Plot.plot({
+          height: 145,
+          width: 440,
+          marginTop: 12,
+          marginRight: 16,
+          marginBottom: 26,
+          marginLeft: 38,
+          style: { background: "transparent", fontSize: "10px", color: "#57534e", maxWidth: "100%", height: "auto" },
+          x: { label: null, tickFormat: (d) => String(d) },
+          y: { label: null, grid: true },
+          marks,
+        });
+        hostEl.appendChild(svg);
+      }
+    );
+    return html`<div ref=${(el) => (hostEl = el)} class="w-full overflow-x-auto"></div>`;
+  }
+
+  function SpeciesOccurrenceMap(props) {
+    let mapEl, map = null, layerControl = null, canvasRenderer = null;
+    let polyLayer = null, inatLayer = null, gbifDensityLayer = null, markerGroup = null;
+    let isSyncing = false;
+    let lastFitKey = null;
+    const overlayState = { inatPoints: true, gbifDensity: false, boundary: true, sightings: true };
+    const county = () => readProp(props, "county");
+    const taxon = () => readProp(props, "taxon");
+    const gbifKey = () => readProp(props, "gbifKey");
+    const sightings = () => readProp(props, "sightings") ?? [];
+
+    const fitCountyBounds = (animate = true) => {
+      if (!map) return;
+      const b = polyLayer?.getBounds();
+      if (b?.isValid()) map.fitBounds(b, { padding: [18, 18], maxZoom: 12, animate });
+      else if (county()) map.setView([county().lat, county().lng], 10, { animate });
+    };
+
+    const fitSightingsBounds = () => {
+      if (!map || !markerGroup) return;
+      const b = markerGroup.getBounds();
+      if (b.isValid()) map.fitBounds(b, { padding: [24, 24], maxZoom: 14, animate: true });
+      else fitCountyBounds(true);
+    };
+
+    const buildPopupNode = (group) => {
+      const wrap = document.createElement("div");
+      wrap.className = "w-56 max-h-56 overflow-y-auto space-y-2 text-xs";
+      if (group.length > 1) {
+        const hdr = document.createElement("div");
+        hdr.className = "sticky top-0 bg-white pb-1 border-b border-stone-200 font-semibold text-stone-800";
+        hdr.textContent = `${group.length} records at this location`;
+        wrap.appendChild(hdr);
+      }
+      for (const s of group) {
+        const isInat = s.source === "iNaturalist";
+        const isOutside = !isInat && s.inPolygon === false;
+        const card = document.createElement("div");
+        card.className = group.length > 1 ? "border-b border-stone-100 pb-2 last:border-0 last:pb-0 space-y-1" : "space-y-1.5";
+
+        if (s.photoUrl && group.length <= 3) {
+          const img = document.createElement("img");
+          img.src = s.photoUrl;
+          img.alt = s.placeGuess;
+          img.className = "h-20 w-full rounded-md object-cover bg-stone-100";
+          img.onerror = () => { img.style.display = "none"; };
+          card.appendChild(img);
+        }
+
+        const badgeRow = document.createElement("div");
+        badgeRow.className = "flex items-center justify-between gap-1";
+        const srcBadge = document.createElement("span");
+        srcBadge.className = `rounded px-1.5 py-0.5 text-[10px] font-semibold ${isInat ? "bg-emerald-100 text-emerald-800" : isOutside ? "bg-amber-100 text-amber-800" : "bg-indigo-100 text-indigo-800"}`;
+        srcBadge.textContent = `${s.source}${isOutside ? " (BBox Edge)" : ""}`;
+        const dateEl = document.createElement("span");
+        dateEl.className = "text-[10px] text-stone-500";
+        dateEl.textContent = s.dateFmt?.label || s.observedOn;
+        badgeRow.append(srcBadge, dateEl);
+
+        const place = document.createElement("div");
+        place.className = "font-medium text-stone-800 line-clamp-2";
+        place.textContent = s.placeGuess;
+
+        const meta = document.createElement("div");
+        meta.className = "text-[11px] text-stone-500";
+        meta.textContent = `${s.observer} · ${s.quality}`;
+
+        const link = document.createElement("a");
+        link.href = s.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.className = "inline-block font-semibold text-emerald-700 underline";
+        link.textContent = "Open record ↗";
+
+        card.append(badgeRow, place, meta, link);
+        wrap.appendChild(card);
+      }
+      return wrap;
+    };
+
+    const syncContext = ({ c, tId, gKey }) => {
+      if (!map || !c || !tId) return;
+      isSyncing = true;
+      try {
+        for (const lyr of [polyLayer, inatLayer, gbifDensityLayer]) {
+          if (lyr) {
+            layerControl?.removeLayer(lyr);
+            if (map.hasLayer(lyr)) map.removeLayer(lyr);
+          }
+        }
+        gbifDensityLayer = null;
+
+        const geom = c.geometry || bboxToPolygon(c.bbox);
+        polyLayer = L.geoJSON(geom, {
+          pane: "countyPane",
+          interactive: false,
+          style: { color: "#047857", weight: 2, fillColor: "#10b981", fillOpacity: 0.06 },
+        });
+        inatLayer = L.tileLayer(
+          `https://api.inaturalist.org/v1/points/{z}/{x}/{y}.png?taxon_id=${tId}&place_id=${c.id}`,
+          { pane: "densityPane", opacity: 0.8, attribution: "iNat Taxon Points" }
+        );
+
+        if (gKey) {
+          gbifDensityLayer = L.tileLayer(
+            `https://api.gbif.org/v2/map/occurrence/density/{z}/{x}/{y}@1x.png?srs=EPSG:3857&taxonKey=${gKey}&bin=hex&hexPerTile=48&style=purpleYellow.poly`,
+            { pane: "densityPane", opacity: 0.65, attribution: "GBIF Taxon Density" }
+          );
+        }
+
+        if (overlayState.boundary) polyLayer.addTo(map);
+        if (overlayState.inatPoints) inatLayer.addTo(map);
+        if (gbifDensityLayer && overlayState.gbifDensity) gbifDensityLayer.addTo(map);
+
+        layerControl?.addOverlay(inatLayer, "iNat Taxon Points");
+        if (gbifDensityLayer) layerControl?.addOverlay(gbifDensityLayer, "GBIF Taxon Density");
+        layerControl?.addOverlay(polyLayer, "County Boundary");
+
+        const fitKey = `${c.id}:${Boolean(c.geometry)}`;
+        if (lastFitKey !== fitKey) {
+          lastFitKey = fitKey;
+          fitCountyBounds(false);
+        }
+      } finally {
+        isSyncing = false;
+      }
+    };
+
+    const syncSightings = (list) => {
+      if (!map || !markerGroup) return;
+      markerGroup.clearLayers();
+      const clusters = new Map();
+      for (const s of list) {
+        if (typeof s.lat !== "number" || typeof s.lng !== "number") continue;
+        const key = `${s.lat.toFixed(4)},${s.lng.toFixed(4)}`;
+        const arr = clusters.get(key);
+        if (arr) arr.push(s);
+        else clusters.set(key, [s]);
+      }
+
+      for (const group of clusters.values()) {
+        const primary = group[0];
+        const hasInat = group.some((s) => s.source === "iNaturalist");
+        const hasInsideGbif = group.some((s) => s.source === "GBIF" && s.inPolygon !== false);
+        const hasOutsideGbif = group.some((s) => s.source === "GBIF" && s.inPolygon === false);
+        const fillColor = hasInat ? "#059669" : hasInsideGbif ? "#4f46e5" : "#d97706";
+        const strokeColor = group.length > 1 && hasInat && (hasInsideGbif || hasOutsideGbif) ? "#312e81" : "#ffffff";
+        const radius = group.length > 1 ? Math.min(12.5, 5.5 + Math.sqrt(group.length) * 1.8) : 5.5;
+
+        const m = L.circleMarker([primary.lat, primary.lng], {
+          renderer: canvasRenderer,
+          pane: "sightingsPane",
+          radius,
+          color: strokeColor,
+          weight: group.length > 1 ? 2 : 1.5,
+          fillColor,
+          fillOpacity: 0.9,
+        });
+
+        const tipText = group.length > 1
+          ? `${group.length} sightings (${primary.coords})`
+          : `${primary.source} · ${primary.dateFmt?.label || primary.observedOn}`;
+        m.bindTooltip(tipText, { direction: "top", offset: [0, -6] });
+        m.bindPopup(() => buildPopupNode(group), { maxWidth: 260 });
+        m.addTo(markerGroup);
+      }
+    };
+
+    onSettled(() => {
+      if (!mapEl) return;
+      const { basemaps, defaultLayer } = createBasemapRegistry();
+      map = L.map(mapEl, {
+        scrollWheelZoom: false,
+        preferCanvas: true,
+        layers: [defaultLayer],
+      });
+      setupLeafletPanes(map);
+      canvasRenderer = L.canvas({ padding: 0.5, pane: "sightingsPane" });
+      markerGroup = L.featureGroup().addTo(map);
+      attachMapControls(map, {
+        onFitCounty: () => fitCountyBounds(true),
+        onFitSightings: fitSightingsBounds,
+      });
+
+      layerControl = L.control.layers(
+        basemaps,
+        { "Loaded Sightings": markerGroup },
+        { position: "topright", collapsed: true }
+      ).addTo(map);
+
+      map.on("overlayadd", (e) => {
+        if (isSyncing) return;
+        if (e.layer === inatLayer) overlayState.inatPoints = true;
+        else if (e.layer === gbifDensityLayer) overlayState.gbifDensity = true;
+        else if (e.layer === polyLayer) overlayState.boundary = true;
+        else if (e.layer === markerGroup) overlayState.sightings = true;
+      });
+      map.on("overlayremove", (e) => {
+        if (isSyncing) return;
+        if (e.layer === inatLayer) overlayState.inatPoints = false;
+        else if (e.layer === gbifDensityLayer) overlayState.gbifDensity = false;
+        else if (e.layer === polyLayer) overlayState.boundary = false;
+        else if (e.layer === markerGroup) overlayState.sightings = false;
+      });
+
+      syncContext({ c: county(), tId: taxon().id, gKey: gbifKey() });
+      syncSightings(sightings());
+
+      const stopResize = observeMapContainer(mapEl, map, () => fitCountyBounds(false));
+      const t = setTimeout(() => {
+        map?.invalidateSize({ pan: false });
+        fitCountyBounds(false);
+      }, 190);
+      return () => {
+        clearTimeout(t);
+        stopResize();
+        if (map) { map.remove(); map = null; }
+      };
+    });
+
+    createEffect(() => ({ c: county(), tId: taxon().id, gKey: gbifKey() }), syncContext);
+    createEffect(sightings, syncSightings);
+
+    return html`
+      <div class="overflow-hidden rounded-xl border border-stone-200 bg-white">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200 bg-stone-50/80 px-3.5 py-2 text-xs">
+          <div class="flex items-center gap-2 font-semibold text-stone-700">
+            <${Icon} name="lucide:map-pin" size="14" class="text-emerald-700" />
+            <span>County Occurrence Map (Leaflet Canvas + Turf Polygon Check)</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-3 text-[11px] text-stone-500">
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-emerald-600"></span>iNat</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-indigo-600"></span>GBIF (In County)</span>
+            <span class="inline-flex items-center gap-1"><span class="h-2.5 w-2.5 rounded-full bg-amber-600"></span>GBIF (BBox Edge)</span>
+          </div>
+        </div>
+        <div ref=${(el) => (mapEl = el)} class="h-64 w-full bg-stone-100"></div>
+      </div>
+    `;
+  }
+
   function SpeciesCard(props) {
     const item = () => readProp(props, "item");
-    const rankNum = () => readProp(props, "rank") ?? null;
-    const viewMode = () => readProp(props, "viewMode") ?? "grid";
     const taxon = () => item().taxon;
     const [wikiImgFailed, setWikiImgFailed] = createSignal(false);
-    const [fallbackImgFailed, setFallbackImgFailed] = createSignal(false);
+    const [inatImgFailed, setInatImgFailed] = createSignal(false);
+
+    createEffect(() => taxon().id, () => {
+      setWikiImgFailed(false);
+      setInatImgFailed(false);
+    });
 
     const wikiTitle = createMemo(() => extractWikiTitle(taxon()));
     const wikiQuery = useQuery(() => ({
@@ -604,113 +1447,84 @@ try {
     }));
     const wikiData = createMemo(() => qVal(wikiQuery));
     const wikiImageUrl = createMemo(() => (wikiImgFailed() ? null : wikiData()?.thumbnail?.source || wikiData()?.originalimage?.source || null));
-    const fallbackImageUrl = createMemo(() => (fallbackImgFailed() ? null : taxon().default_photo?.medium_url || taxon().default_photo?.square_url || null));
+    const fallbackImageUrl = createMemo(() => (inatImgFailed() ? null : taxon().default_photo?.medium_url || taxon().default_photo?.square_url || null));
     const displayImageUrl = createMemo(() => (wikiQuery.isPending ? null : wikiImageUrl() || fallbackImageUrl()));
-    const imageSourceLabel = () => wikiQuery.isPending ? "Wiki…" : wikiImageUrl() ? "Wikipedia" : fallbackImageUrl() ? "iNaturalist" : "No photo";
+    const isUsingWiki = () => !wikiQuery.isPending && Boolean(wikiImageUrl());
+    const imageSourceLabel = () => wikiQuery.isPending ? "Loading Wiki…" : isUsingWiki() ? "Wikipedia" : fallbackImageUrl() ? "iNat" : "No photo";
     const commonName = createMemo(() => (taxon().preferred_common_name ? titleCase(taxon().preferred_common_name) : taxon().name));
     const iconicClass = () => ICONIC_COLORS[taxon().iconic_taxon_name] || "bg-stone-100 text-stone-800 border-stone-300";
-    const iconicEmoji = () => ICONIC_EMOJI[taxon().iconic_taxon_name] || "🌿";
 
-    const handleImgError = () => {
-      if (wikiImageUrl()) setWikiImgFailed(true);
-      else setFallbackImgFailed(true);
+    const handleImgError = (e) => {
+      e.currentTarget.onerror = null;
+      if (isUsingWiki()) setWikiImgFailed(true);
+      else setInatImgFailed(true);
     };
 
-    return () => viewMode() === "compact"
-      ? html`
-        <article tabindex="0" role="button"
-          onClick=${() => callHandler(props.onSelect, item(), wikiData())}
-          onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); callHandler(props.onSelect, item(), wikiData()); } }}
-          class="group flex cursor-pointer items-center gap-3.5 rounded-xl border border-stone-200/90 bg-white p-2.5 shadow-2xs transition-all hover:border-emerald-500/80 hover:bg-emerald-50/20 hover:shadow-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-        >
-          <div class="relative h-16 w-20 shrink-0 overflow-hidden rounded-lg bg-stone-100">
-            ${() => wikiQuery.isPending
-              ? html`<div class="shimmer-bg h-full w-full"></div>`
-              : displayImageUrl()
-                ? html`<img src=${displayImageUrl} alt=${commonName} loading="lazy" onError=${handleImgError} class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />`
-                : html`<div class="flex h-full w-full items-center justify-center text-xl">${iconicEmoji}</div>`}
-            ${() => rankNum() ? html`<span class="absolute top-1 left-1 rounded bg-stone-900/75 px-1.5 py-0.2 text-[9px] font-bold text-white tabular-nums">#${rankNum}</span>` : null}
+    return html`
+      <article tabindex="0" role="button"
+        onClick=${() => callHandler(props.onSelect, item(), wikiData())}
+        onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); callHandler(props.onSelect, item(), wikiData()); } }}
+        class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/70 hover:shadow-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+      >
+        <div class="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-stone-100">
+          ${() => wikiQuery.isPending
+            ? html`<div class="shimmer-bg flex h-full w-full items-center justify-center text-xs text-stone-500">Fetching Wikipedia…</div>`
+            : displayImageUrl()
+              ? html`<img src=${displayImageUrl} alt=${commonName} loading="lazy" onError=${handleImgError} class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />`
+              : html`<div class="flex h-full w-full flex-col items-center justify-center gap-1 bg-stone-100 text-stone-400"><${Icon} name="lucide:leaf" size="26" /><span class="text-xs">No preview image</span></div>`}
+          <div class="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/10 to-transparent"></div>
+          <div class="absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
+            <span class=${() => cn("rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-2xs backdrop-blur-xs", iconicClass())}>
+              ${() => taxon().iconic_taxon_name || "Taxon"}
+            </span>
+            <span class=${() => cn("rounded-full px-2 py-0.5 text-[10px] font-medium shadow-2xs backdrop-blur-xs", isUsingWiki() ? "bg-stone-900/80 text-white" : "bg-white/90 text-stone-700")}>
+              ${imageSourceLabel}
+            </span>
           </div>
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-1.5">
-              <h3 class="truncate text-sm font-bold text-stone-900 group-hover:text-emerald-800">${commonName}</h3>
-              <span class="truncate text-xs italic text-stone-500">${() => taxon().name}</span>
-              <span class=${() => cn("rounded-full border px-2 py-0.2 text-[10px] font-semibold", iconicClass())}>${() => taxon().iconic_taxon_name || "Wildlife"}</span>
-              ${() => taxon().native ? html`<span class="rounded-full bg-emerald-100 px-2 py-0.2 text-[10px] font-semibold text-emerald-800">Native</span>` : null}
-              ${() => taxon().introduced ? html`<span class="rounded-full bg-amber-100 px-2 py-0.2 text-[10px] font-semibold text-amber-900">Introduced</span>` : null}
-              ${() => taxon().threatened || taxon().conservation_status ? html`<span class="rounded-full bg-red-100 px-2 py-0.2 text-[10px] font-semibold text-red-800">${() => taxon().conservation_status?.status_name || "Threatened"}</span>` : null}
-            </div>
-            <p class="mt-1 line-clamp-1 text-xs text-stone-600">
-              ${() => wikiData()?.extract || wikiData()?.description || `${titleCase(taxon().rank || "species")} documented in this county.`}
-            </p>
-          </div>
-          <div class="shrink-0 text-right">
-            <div class="text-xs font-bold text-emerald-700 tabular-nums">${() => item().count.toLocaleString()}</div>
-            <div class="text-[10px] text-stone-400">local obs</div>
-          </div>
-        </article>`
-      : html`
-        <article tabindex="0" role="button"
-          onClick=${() => callHandler(props.onSelect, item(), wikiData())}
-          onKeyDown=${(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); callHandler(props.onSelect, item(), wikiData()); } }}
-          class="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-stone-200/90 bg-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-emerald-500/70 hover:shadow-md focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
-        >
-          <div class="relative aspect-[4/3] w-full shrink-0 overflow-hidden bg-stone-100">
-            ${() => wikiQuery.isPending
-              ? html`<div class="shimmer-bg flex h-full w-full items-center justify-center text-xs text-stone-500">Loading Wikipedia preview…</div>`
-              : displayImageUrl()
-                ? html`<img src=${displayImageUrl} alt=${commonName} loading="lazy" onError=${handleImgError} class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />`
-                : html`<div class="flex h-full w-full flex-col items-center justify-center gap-1 bg-stone-100 text-stone-400"><span class="text-3xl">${iconicEmoji}</span><span class="text-xs">No preview image</span></div>`}
-            <div class="absolute inset-x-2.5 top-2.5 flex items-start justify-between gap-2">
-              <div class="flex items-center gap-1">
-                ${() => rankNum() ? html`<span class="rounded-full bg-stone-900/80 px-2 py-0.5 text-[10px] font-bold text-white shadow-2xs backdrop-blur-xs tabular-nums">#${rankNum}</span>` : null}
-                <span class=${() => cn("rounded-full border px-2.5 py-0.5 text-[11px] font-semibold shadow-2xs backdrop-blur-xs", iconicClass())}>
-                  ${iconicEmoji} ${() => taxon().iconic_taxon_name || "Taxon"}
-                </span>
-              </div>
-              <span class=${() => cn("rounded-full px-2 py-0.5 text-[10px] font-medium shadow-2xs backdrop-blur-xs", wikiImageUrl() ? "bg-stone-900/80 text-white" : "bg-white/90 text-stone-700")}>
-                ${imageSourceLabel}
-              </span>
-            </div>
-            <div class="absolute inset-x-2.5 bottom-2.5 flex flex-wrap items-center gap-1">
+          <div class="absolute inset-x-2.5 bottom-2 flex items-center justify-between gap-1.5">
+            <div class="flex flex-wrap gap-1">
               ${() => taxon().threatened || taxon().conservation_status
                 ? html`<span class="rounded-full bg-amber-600/95 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white shadow-2xs">${() => taxon().conservation_status?.status_name || taxon().conservation_status?.status || "Threatened"}</span>`
                 : null}
               ${() => taxon().endemic
-                ? html`<span class="rounded-full bg-teal-700/95 px-2 py-0.5 text-[10px] font-semibold text-white shadow-2xs">Endemic</span>`
+                ? html`<span class="rounded-full bg-teal-700/95 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-2xs">Endemic</span>`
                 : taxon().native
-                  ? html`<span class="rounded-full bg-emerald-800/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-2xs">Native</span>`
+                  ? html`<span class="rounded-full bg-emerald-700/90 px-2.5 py-0.5 text-[10px] font-semibold text-white shadow-2xs">Native</span>`
                   : taxon().introduced
-                    ? html`<span class="rounded-full bg-rose-700/90 px-2 py-0.5 text-[10px] font-semibold text-white shadow-2xs">Introduced</span>`
+                    ? html`<span class="rounded-full bg-stone-800/85 px-2.5 py-0.5 text-[10px] font-semibold text-amber-200 shadow-2xs">Introduced</span>`
                     : null}
             </div>
           </div>
-          <div class="flex flex-1 flex-col justify-between gap-3 p-4">
-            <div>
-              <h3 class="line-clamp-1 text-base font-bold tracking-tight text-stone-900 group-hover:text-emerald-800">${commonName}</h3>
-              <p class="line-clamp-1 text-xs italic text-stone-500">${() => taxon().name}</p>
-              <p class="mt-2 line-clamp-2 text-xs leading-relaxed text-stone-600">
-                ${() => wikiData()?.extract || wikiData()?.description || `${titleCase(taxon().rank || "Species")} observed in this county. Click to inspect Wikipedia, GBIF & local sightings.`}
-              </p>
-            </div>
-            <div class="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs">
-              <span class="font-semibold text-emerald-700 tabular-nums">${() => item().count.toLocaleString()} county obs</span>
-              <span class="font-medium text-stone-500 transition-colors group-hover:translate-x-0.5 group-hover:text-emerald-700">Field Guide →</span>
-            </div>
+        </div>
+        <div class="flex flex-1 flex-col justify-between gap-3 p-4">
+          <div>
+            <h3 class="line-clamp-1 text-base font-bold tracking-tight text-stone-900 transition-colors group-hover:text-emerald-800">${commonName}</h3>
+            <p class="line-clamp-1 text-xs italic text-stone-500">${() => taxon().name}</p>
+            <p class="mt-2 line-clamp-2 text-xs leading-relaxed text-stone-600">
+              ${() => wikiData()?.extract || wikiData()?.description || `${titleCase(taxon().rank || "Species")} observed in this county. Open for Wikipedia, GBIF & local sightings.`}
+            </p>
           </div>
-        </article>`;
+          <div class="flex items-center justify-between border-t border-stone-100 pt-2.5 text-xs">
+            <span class="font-semibold text-emerald-700 tabular-nums">${() => item().count.toLocaleString()} county obs</span>
+            <span class="inline-flex items-center gap-1 font-medium text-stone-500 transition-colors group-hover:text-emerald-700">
+              Explore <${Icon} name="lucide:arrow-right" size="12" class="transition-transform group-hover:translate-x-0.5" />
+            </span>
+          </div>
+        </div>
+      </article>
+    `;
   }
 
   function DetailModal(props) {
-    let dialogEl, modalScrollEl, modalSentinelEl;
+    let dialogEl, modalScrollEl, modalSentinelEl, bp = null;
     const [imageMode, setImageMode] = createSignal("wikipedia");
-    const [customGalleryMedia, setCustomGalleryMedia] = createSignal(null);
-    const [heroImgFailed, setHeroImgFailed] = createSignal(false);
+    const [heroFailed, setHeroFailed] = createSignal(false);
     const [activeWikiSection, setActiveWikiSection] = createSignal(0);
     const [sightingsFilter, setSightingsFilter] = createSignal("all");
+    const [strictPolygonOnly, setStrictPolygonOnly] = createSignal(false);
     const [gbifDetailTab, setGbifDetailTab] = createSignal("descriptions");
-    const [copiedSciName, setCopiedSciName] = createSignal(false);
-
+    const [nameFuzzyQuery, setNameFuzzyQuery] = createSignal("");
+    const [knownCounts, setKnownCounts] = createSignal({ inat: null, gbif: null });
     const species = () => readProp(props, "species");
     const county = () => readProp(props, "county");
     const taxon = () => species().taxon;
@@ -718,13 +1532,17 @@ try {
 
     createEffect(() => taxon().id, () => {
       setImageMode("wikipedia");
-      setCustomGalleryMedia(null);
-      setHeroImgFailed(false);
+      setHeroFailed(false);
       setActiveWikiSection(0);
       setSightingsFilter("all");
+      setStrictPolygonOnly(false);
       setGbifDetailTab("descriptions");
-      setCopiedSciName(false);
+      setNameFuzzyQuery("");
+      setKnownCounts({ inat: species().count ?? null, gbif: null });
       if (modalScrollEl) modalScrollEl.scrollTop = 0;
+    });
+    createEffect(imageMode, () => {
+      setHeroFailed(false);
     });
 
     const wikiSummaryQuery = useQuery(() => ({
@@ -762,52 +1580,77 @@ try {
       queryKey: ["modal-sightings", county().id, taxon().id, gbifKey() ?? "nogbif", sightingsFilter()],
       queryFn: ({ pageParam }) => fetchModalSightingsPage({
         placeId: county().id, taxonId: taxon().id, gbifKey: gbifKey(),
-        bbox: county().bbox, pageParam, sourceFilter: sightingsFilter(),
+        bbox: county().bbox, countyGeom: county().geometry,
+        pageParam, sourceFilter: sightingsFilter(),
       }),
       initialPageParam: 1,
       getNextPageParam: (last) => last.nextPage,
       enabled: !gbifQuery.isPending,
     }));
 
+    createEffect(
+      () => {
+        const first = sightingsQuery.isPending || sightingsQuery.isError ? null : sightingsQuery.data?.pages?.[0];
+        const filter = sightingsFilter();
+        return first ? { filter, inatTotal: first.inatTotal, gbifTotal: first.gbifTotal } : null;
+      },
+      (info) => {
+        if (!info) return;
+        setKnownCounts((prev) => ({
+          inat: info.filter === "all" || info.filter === "inat" ? info.inatTotal : prev.inat,
+          gbif: info.filter === "all" || info.filter === "gbif" ? info.gbifTotal : prev.gbif,
+        }));
+      }
+    );
+
     const allSightings = createMemo(() =>
       sightingsQuery.isPending || sightingsQuery.isError ? []
         : R.pipe(sightingsQuery.data?.pages ?? [], R.flatMap((p) => p.items), R.uniqueBy((i) => i.id))
     );
-    const sightingsCounts = createMemo(() => {
-      const first = sightingsQuery.isPending || sightingsQuery.isError ? null : sightingsQuery.data?.pages?.[0];
-      return { inatTotal: first?.inatTotal ?? 0, gbifTotal: first?.gbifTotal ?? 0 };
+    const displayedSightings = createMemo(() => {
+      const list = allSightings();
+      return strictPolygonOnly() ? list.filter((s) => s.inPolygon !== false) : list;
     });
+    const outsidePolygonCount = createMemo(() => allSightings().filter((s) => s.inPolygon === false).length);
 
     onSettled(() => {
       if (dialogEl && !dialogEl.open) dialogEl.showModal();
-      const onCancel = (e) => { e.preventDefault(); callHandler(props.onClose); };
+      if (dialogEl) bp = BiggerPicture({ target: dialogEl });
+      const onCancel = (e) => {
+        e.preventDefault();
+        if (dialogEl?.querySelector(".bp-wrap")) {
+          bp?.close();
+          return;
+        }
+        callHandler(props.onClose);
+      };
       const onKeyDown = (e) => {
+        if (dialogEl?.querySelector(".bp-wrap")) return;
+        if (e.target && ["INPUT", "TEXTAREA", "SELECT", "AUDIO"].includes(e.target.tagName)) return;
         if (e.key === "ArrowLeft" && readProp(props, "canPrev")) { e.preventDefault(); callHandler(props.onStep, -1); }
         else if (e.key === "ArrowRight" && readProp(props, "canNext")) { e.preventDefault(); callHandler(props.onStep, 1); }
       };
       dialogEl?.addEventListener("cancel", onCancel);
-      dialogEl?.addEventListener("keydown", onKeyDown);
+      window.addEventListener("keydown", onKeyDown);
       return () => {
+        bp?.close();
+        bp = null;
         dialogEl?.removeEventListener("cancel", onCancel);
-        dialogEl?.removeEventListener("keydown", onKeyDown);
+        window.removeEventListener("keydown", onKeyDown);
         if (dialogEl?.open) dialogEl.close();
       };
     });
-
     useInfiniteSentinel(() => modalSentinelEl, sightingsQuery, { root: () => modalScrollEl, rootMargin: "240px" });
 
     const wikiHeroUrl = createMemo(() => wikiSummaryData()?.originalimage?.source || wikiSummaryData()?.thumbnail?.source || null);
     const inatHeroUrl = createMemo(() => taxon().default_photo?.medium_url || taxon().default_photo?.square_url || null);
     const activeHeroUrl = () => {
-      if (heroImgFailed()) return inatHeroUrl();
-      if (customGalleryMedia()?.src) return customGalleryMedia().src;
+      if (heroFailed()) {
+        if (imageMode() === "wikipedia" && inatHeroUrl()) return inatHeroUrl();
+        return null;
+      }
       return imageMode() === "inaturalist" && inatHeroUrl() ? inatHeroUrl() : wikiHeroUrl() || inatHeroUrl();
     };
-    const activeHeroBadge = () => {
-      if (customGalleryMedia()) return `${customGalleryMedia().source}: ${customGalleryMedia().title}`;
-      return imageMode() === "inaturalist" && inatHeroUrl() ? "iNaturalist Photo" : wikiHeroUrl() ? "Wikipedia Lead Image" : "iNaturalist Fallback";
-    };
-
     const commonName = createMemo(() => (taxon().preferred_common_name ? titleCase(taxon().preferred_common_name) : taxon().name));
     const wikiDeepData = createMemo(() => qVal(wikiDeepQuery, { fullExtract: null, sections: [], categories: [], extlinks: [], pageInfo: null, mediaItems: [], relatedPages: [] }));
     const wikiSections = () => wikiDeepData().sections ?? [];
@@ -823,72 +1666,100 @@ try {
       ...(wikiDeepData().mediaItems ?? []).map((m) => ({ ...m, source: "Wikipedia" })),
       ...(gbifData()?.media ?? []).map((m) => ({ ...m, source: "GBIF" })),
     ], (m) => m.src).slice(0, 18));
+
+    const openLightbox = (items, position = 0) => {
+      if (!bp || !items?.length) return;
+      bp.open({
+        items: items.map((m) => ({
+          img: m.src || m.img,
+          thumb: m.thumb || m.src || m.img,
+          caption: [m.title, m.source && `Source: ${m.source}`, m.caption].filter(Boolean).join(" · "),
+          alt: m.title || commonName(),
+        })),
+        position,
+      });
+    };
+
+    const filteredVernaculars = createMemo(() => {
+      const list = gbifData()?.vernaculars ?? [];
+      const q = nameFuzzyQuery().trim();
+      if (!q || !list.length) return list;
+      const fuse = new Fuse(list, { keys: ["vernacularName", "language"], threshold: 0.35 });
+      return fuse.search(q).map((r) => r.item);
+    });
+    const filteredSynonyms = createMemo(() => {
+      const list = gbifData()?.synonyms ?? [];
+      const q = nameFuzzyQuery().trim();
+      if (!q || !list.length) return list;
+      const fuse = new Fuse(list, { keys: ["canonicalName", "scientificName", "authorship"], threshold: 0.35 });
+      return fuse.search(q).map((r) => r.item);
+    });
+
     const ancestryList = createMemo(() => R.pipe(
       inatTaxonData()?.ancestors ?? [],
       R.filter((a) => ["kingdom", "phylum", "class", "order", "family", "genus"].includes(a.rank)),
       R.map((a) => ({ rank: a.rank, name: a.name }))
     ));
-
-    const copyScientificName = async () => {
-      try {
-        await navigator.clipboard.writeText(taxon().name);
-        setCopiedSciName(true);
-        setTimeout(() => setCopiedSciName(false), 1800);
-      } catch {}
-    };
+    const inatBadgeCount = () => knownCounts().inat ?? species().count ?? 0;
+    const gbifBadgeCount = () => knownCounts().gbif ?? gbifAnalytics()?.total ?? 0;
 
     return html`
       <dialog ref=${(el) => (dialogEl = el)} aria-labelledby="modal-species-title"
         onClick=${(e) => { if (e.target === dialogEl) callHandler(props.onClose); }}
-        class="wildlife-dialog m-auto max-h-[92vh] w-[min(96vw,1060px)] flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white p-0 text-stone-900 shadow-2xl"
+        class="wildlife-dialog m-auto max-h-[92vh] w-[min(96vw,1080px)] flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white p-0 text-stone-900 shadow-2xl"
       >
         <header class="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200 bg-stone-50/90 px-5 py-3.5 backdrop-blur-xs">
-          <div class="min-w-0">
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <h2 id="modal-species-title" class="truncate text-lg font-bold text-stone-900">${commonName}</h2>
+              <h2 id="modal-species-title" class="truncate text-lg font-bold tracking-tight text-stone-900 sm:text-xl">${commonName}</h2>
               <${Badge} variant="outline">${() => taxon().iconic_taxon_name || "Wildlife"}<//>
               ${() => gbifData()?.backbone?.taxonomicStatus ? html`<${Badge} variant="secondary">GBIF: ${formatGbifEnum(gbifData().backbone.taxonomicStatus)}<//>` : null}
-              ${() => wikidata()?.iucnStatus ? html`<span class=${cn("rounded-full px-2.5 py-0.5 text-[11px] font-semibold", wikidata().iucnStatus.color)}>IUCN: ${wikidata().iucnStatus.code} · ${wikidata().iucnStatus.label}</span>` : null}
+              ${() => wikidata()?.iucnStatus ? html`<span class=${cn("rounded-full border px-2.5 py-0.5 text-[11px] font-semibold", wikidata().iucnStatus.color)}>IUCN: ${wikidata().iucnStatus.code} · ${wikidata().iucnStatus.label}</span>` : null}
             </div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-stone-500">
-              <span class="italic text-stone-600">${() => gbifData()?.backbone?.scientificName || taxon().name}</span>
-              <button type="button" onClick=${copyScientificName} class="cursor-pointer rounded border border-stone-200 bg-white px-1.5 py-0.2 text-[10px] font-medium not-italic text-stone-600 hover:border-emerald-400 hover:text-emerald-800">
-                ${() => (copiedSciName() ? "✓ Copied" : "Copy taxon")}
-              </button>
-              <span>· <strong class="font-semibold text-emerald-700">${() => species().count.toLocaleString()}</strong> observations in ${() => county().name}</span>
-            </div>
+            <p class="mt-0.5 truncate text-xs italic text-stone-500">
+              ${() => gbifData()?.backbone?.scientificName || taxon().name}
+              ${() => (gbifData()?.backbone?.publishedIn ? ` · ${gbifData().backbone.publishedIn}` : "")}
+              <span class="not-italic"> · ${() => species().count.toLocaleString()} observations in ${() => county().name}</span>
+            </p>
           </div>
           <div class="flex items-center gap-1.5">
-            <${Button} variant="outline" title="Previous species (Left Arrow)" disabled=${() => !readProp(props, "canPrev")} onClick=${() => callHandler(props.onStep, -1)}>← Prev<//>
-            <${Button} variant="outline" title="Next species (Right Arrow)" disabled=${() => !readProp(props, "canNext")} onClick=${() => callHandler(props.onStep, 1)}>Next →<//>
-            <${Button} variant="secondary" title="Close modal (Esc)" onClick=${() => callHandler(props.onClose)}>✕ Close<//>
+            <span class="mr-1 hidden rounded-md border border-stone-200 bg-white px-2 py-1 font-mono text-[10px] text-stone-500 sm:inline-block">
+              #${() => (readProp(props, "index") ?? 0) + 1} · ←/→
+            </span>
+            <${Button} variant="outline" disabled=${() => !readProp(props, "canPrev")} onClick=${() => callHandler(props.onStep, -1)} ariaLabel="Previous species">
+              <${Icon} name="lucide:chevron-left" size="14" /> Prev
+            <//>
+            <${Button} variant="outline" disabled=${() => !readProp(props, "canNext")} onClick=${() => callHandler(props.onStep, 1)} ariaLabel="Next species">
+              Next <${Icon} name="lucide:chevron-right" size="14" />
+            <//>
+            <${Button} variant="secondary" onClick=${() => callHandler(props.onClose)} ariaLabel="Close dialog">
+              <${Icon} name="lucide:x" size="14" /> Close
+            <//>
           </div>
         </header>
 
         <div ref=${(el) => (modalScrollEl = el)} class="flex-1 space-y-6 overflow-y-auto p-5">
           <div class="grid gap-5 md:grid-cols-12">
-            <div class="space-y-2.5 md:col-span-5">
-              <div class="group relative aspect-[4/3] overflow-hidden rounded-xl border border-stone-200 bg-stone-100">
+            <div class="space-y-3 md:col-span-5">
+              <div class="group/hero relative aspect-[4/3] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-xs">
                 ${() => activeHeroUrl()
-                  ? html`<img src=${activeHeroUrl} alt=${commonName} onError=${() => setHeroImgFailed(true)} class="h-full w-full object-cover" />`
-                  : html`<div class="flex h-full items-center justify-center text-sm text-stone-400">No image available</div>`}
-                <span class="absolute bottom-2 left-2 max-w-[75%] truncate rounded-full bg-stone-900/80 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
-                  ${activeHeroBadge}
+                  ? html`
+                    <button type="button" onClick=${() => openLightbox([{ src: activeHeroUrl(), thumb: activeHeroUrl(), title: commonName(), source: imageMode() === "inaturalist" ? "iNaturalist" : "Wikipedia" }], 0)}
+                      class="block h-full w-full cursor-zoom-in focus:outline-none">
+                      <img src=${activeHeroUrl} alt=${commonName} onError=${(e) => { e.currentTarget.onerror = null; setHeroFailed(true); }} class="h-full w-full object-cover transition-transform duration-300 group-hover/hero:scale-103" />
+                      <span class="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-stone-900/75 px-2.5 py-1 text-[10px] font-medium text-white opacity-0 transition group-hover/hero:opacity-100">
+                        <${Icon} name="lucide:maximize-2" size="11" /> Zoom
+                      </span>
+                    </button>`
+                  : html`<div class="flex h-full flex-col items-center justify-center gap-1 text-sm text-stone-400"><${Icon} name="lucide:leaf" size="28" /><span>No image available</span></div>`}
+                <span class="pointer-events-none absolute bottom-2.5 left-2.5 rounded-full bg-stone-900/80 px-2.5 py-0.5 text-[11px] font-medium text-white backdrop-blur-xs">
+                  ${() => imageMode() === "inaturalist" && inatHeroUrl() ? "iNaturalist Photo" : wikiHeroUrl() && !heroFailed() ? "Wikipedia Default Image" : "iNaturalist Fallback"}
                 </span>
-                ${() => activeHeroUrl() ? html`
-                  <a href=${activeHeroUrl} target="_blank" rel="noopener noreferrer" class="absolute top-2 right-2 rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-semibold text-stone-800 shadow-2xs backdrop-blur-xs hover:bg-white">
-                    Full Image ↗
-                  </a>` : null}
               </div>
-
-              ${() => (wikiHeroUrl() && inatHeroUrl()) || customGalleryMedia() ? html`
-                <div class="flex flex-wrap gap-1.5">
-                  ${() => wikiHeroUrl() ? html`
-                    <${Button} variant=${() => (!customGalleryMedia() && imageMode() === "wikipedia" ? "primary" : "outline")} class="flex-1 text-xs"
-                      onClick=${() => { setCustomGalleryMedia(null); setHeroImgFailed(false); setImageMode("wikipedia"); }}>Wikipedia Image<//>` : null}
-                  ${() => inatHeroUrl() ? html`
-                    <${Button} variant=${() => (!customGalleryMedia() && imageMode() === "inaturalist" ? "primary" : "outline")} class="flex-1 text-xs"
-                      onClick=${() => { setCustomGalleryMedia(null); setHeroImgFailed(false); setImageMode("inaturalist"); }}>iNaturalist Photo<//>` : null}
+              ${() => wikiHeroUrl() && inatHeroUrl() ? html`
+                <div class="flex gap-2">
+                  <${Button} variant=${() => (imageMode() === "wikipedia" ? "primary" : "outline")} class="flex-1 text-xs" onClick=${() => setImageMode("wikipedia")}>Wikipedia Image<//>
+                  <${Button} variant=${() => (imageMode() === "inaturalist" ? "primary" : "outline")} class="flex-1 text-xs" onClick=${() => setImageMode("inaturalist")}>iNaturalist Photo<//>
                 </div>` : null}
 
               ${() => gbifData()?.profiles?.length ? html`
@@ -912,7 +1783,9 @@ try {
 
               ${() => wikidata()?.audioUrls?.length ? html`
                 <div class="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3">
-                  <p class="mb-1.5 text-xs font-semibold text-emerald-900">🔊 Wildlife Audio (Wikimedia Commons)</p>
+                  <p class="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-emerald-900">
+                    <${Icon} name="lucide:volume-2" size="14" /> Wildlife Audio (Wikimedia Commons)
+                  </p>
                   <div class="space-y-2">
                     <${For} each=${() => wikidata()?.audioUrls ?? []}>
                       ${() => (a) => html`<div><p class="truncate text-[11px] text-emerald-800">${a.title}</p><audio controls preload="none" src=${a.url} class="mt-1 h-8 w-full"></audio></div>`}
@@ -923,141 +1796,129 @@ try {
 
             <div class="space-y-3 md:col-span-7">
               <div class="flex flex-wrap gap-1.5">
-                ${() => taxon().native ? html`<${Badge} variant="primary">Native to Region<//>` : null}
+                ${() => taxon().native ? html`<${Badge} variant="primary">Native<//>` : null}
                 ${() => taxon().endemic ? html`<${Badge} class="bg-teal-700 text-white">Endemic<//>` : null}
                 ${() => taxon().introduced ? html`<${Badge} variant="destructive">Introduced<//>` : null}
                 ${() => taxon().observations_count ? html`<${Badge} variant="outline">Global iNat: ${taxon().observations_count.toLocaleString()} obs<//>` : null}
                 ${() => gbifData()?.backbone?.numDescendants ? html`<${Badge} variant="outline">GBIF Subtaxa: ${gbifData().backbone.numDescendants.toLocaleString()}<//>` : null}
               </div>
 
-              <div class="rounded-xl border border-stone-200 bg-stone-50 p-4">
-                <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <div class="rounded-xl border border-stone-200 bg-stone-50/80 p-4">
+                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div class="flex items-center gap-2">
+                    <${Icon} name="lucide:book-open" size="14" class="text-stone-500" />
                     <span class="text-xs font-semibold uppercase tracking-wide text-stone-500">Wikipedia Encyclopedia</span>
                     ${() => wikiDeepData().pageInfo?.wordCount ? html`<span class="rounded bg-stone-200/80 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">~${wikiDeepData().pageInfo.wordCount.toLocaleString()} words</span>` : null}
+                    ${() => wikiDeepData().pageInfo?.touched ? html`<span class="hidden text-[10px] text-stone-400 sm:inline">Updated ${formatSightingDate(wikiDeepData().pageInfo.touched).label}</span>` : null}
                   </div>
                   ${() => wikiSummaryData()?.content_urls?.desktop?.page || taxon().wikipedia_url ? html`
-                    <a href=${() => wikiSummaryData()?.content_urls?.desktop?.page || taxon().wikipedia_url} target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-emerald-700 hover:underline">Full Wikipedia Article ↗</a>
+                    <a href=${() => wikiSummaryData()?.content_urls?.desktop?.page || taxon().wikipedia_url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 hover:underline">
+                      Read full article <${Icon} name="lucide:external-link" size="11" />
+                    </a>
                   ` : null}
                 </div>
-
                 ${() => wikiSections().length > 1 ? html`
                   <div class="mb-3 flex flex-wrap gap-1.5">
                     <${For} each=${wikiSections}>
                       ${() => (sec, idx) => html`
                         <button type="button" onClick=${() => setActiveWikiSection(idx())}
                           class=${() => cn("cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition",
-                            activeWikiSection() === idx() ? "border-emerald-800 bg-emerald-800 text-white" : "border-stone-300 bg-white text-stone-700 hover:border-emerald-500")}
+                            activeWikiSection() === idx() ? "border-stone-900 bg-stone-900 text-white" : "border-stone-300 bg-white text-stone-700 hover:border-emerald-500")}
                         >${sec.title}</button>`}
                     <//>
                   </div>` : null}
-
                 ${() => wikiSummaryQuery.isPending
-                  ? html`<p class="text-xs text-stone-500">Loading Wikipedia article…</p>`
+                  ? html`<div class="space-y-2"><div class="shimmer-bg h-3.5 w-full rounded"></div><div class="shimmer-bg h-3.5 w-5/6 rounded"></div><div class="shimmer-bg h-3.5 w-2/3 rounded"></div></div>`
                   : currentWikiSection()
-                    ? html`<div class="max-h-60 space-y-2 overflow-y-auto pr-1 text-sm leading-relaxed text-stone-700 whitespace-pre-line">${() => currentWikiSection().body}</div>`
-                    : html`<p class="text-sm leading-relaxed text-stone-700">${() => wikiSummaryData()?.extract || inatTaxonData()?.wikipedia_summary || "No Wikipedia summary available for this taxon."}</p>`}
-
+                    ? html`<div class="max-h-64 space-y-2 overflow-y-auto pr-1.5 text-sm leading-relaxed text-stone-700 whitespace-pre-line">${() => currentWikiSection().body}</div>`
+                    : inatTaxonData()?.wikipedia_summary
+                      ? html`<${SafeHtml} html=${() => inatTaxonData().wikipedia_summary} class="text-sm leading-relaxed text-stone-700" />`
+                      : html`<p class="text-sm leading-relaxed text-stone-700">${() => wikiSummaryData()?.extract || "No Wikipedia summary available for this taxon."}</p>`}
                 ${() => wikiDeepData().categories?.length ? html`
                   <div class="mt-3 border-t border-stone-200/80 pt-2.5">
                     <p class="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-stone-400">Wikipedia Categories</p>
                     <div class="flex flex-wrap gap-1">
                       <${For} each=${() => wikiDeepData().categories}>
-                        ${() => (cat) => html`<a href=${`https://en.wikipedia.org/wiki/Category:${encodeURIComponent(cat.replace(/\s+/g, "_"))}`} target="_blank" rel="noopener noreferrer" class="rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[10px] text-stone-600 hover:border-emerald-400 hover:text-emerald-800">${cat}</a>`}
+                        ${() => (cat) => html`<a href=${`https://en.wikipedia.org/wiki/Category:${encodeURIComponent(cat.replace(/\s+/g, "_"))}`} target="_blank" rel="noopener noreferrer" class="rounded-md border border-stone-200 bg-white px-2 py-0.5 text-[10px] text-stone-600 transition-colors hover:border-emerald-400 hover:text-emerald-800">${cat}</a>`}
                       <//>
                     </div>
                   </div>` : null}
               </div>
 
               <div class="flex flex-wrap gap-1.5 text-xs">
-                <a href=${() => `https://www.inaturalist.org/taxa/${taxon().id}`} target="_blank" rel="noopener noreferrer" class="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">iNaturalist Taxon ↗</a>
-                ${() => gbifKey() ? html`<a href=${`https://www.gbif.org/species/${gbifKey()}`} target="_blank" rel="noopener noreferrer" class="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">GBIF Species #${gbifKey()} ↗</a>` : null}
-                ${() => wikidata()?.iucnId ? html`<a href=${`https://www.iucnredlist.org/species/${wikidata().iucnId}`} target="_blank" rel="noopener noreferrer" class="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">IUCN Red List ↗</a>` : null}
-                ${() => wikidata()?.commonsCategory ? html`<a href=${`https://commons.wikimedia.org/wiki/Category:${encodeURIComponent(wikidata().commonsCategory)}`} target="_blank" rel="noopener noreferrer" class="rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">Wikimedia Commons ↗</a>` : null}
+                <a href=${() => `https://www.inaturalist.org/taxa/${taxon().id}`} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">iNaturalist Taxon <${Icon} name="lucide:external-link" size="11" /></a>
+                ${() => gbifKey() ? html`<a href=${`https://www.gbif.org/species/${gbifKey()}`} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">GBIF #${gbifKey()} <${Icon} name="lucide:external-link" size="11" /></a>` : null}
+                ${() => wikidata()?.iucnId ? html`<a href=${`https://www.iucnredlist.org/species/${wikidata().iucnId}`} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">IUCN Red List <${Icon} name="lucide:external-link" size="11" /></a>` : null}
+                ${() => wikidata()?.commonsCategory ? html`<a href=${`https://commons.wikimedia.org/wiki/Category:${encodeURIComponent(wikidata().commonsCategory)}`} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 font-medium text-stone-700 transition-colors hover:border-emerald-500 hover:text-emerald-800">Wikimedia Commons <${Icon} name="lucide:external-link" size="11" /></a>` : null}
                 <${For} each=${() => wikiDeepData().extlinks?.slice(0, 4) ?? []}>
-                  ${() => (ext) => html`<a href=${ext.url} target="_blank" rel="noopener noreferrer" class="rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] text-stone-600 transition-colors hover:border-emerald-500 hover:text-emerald-800">${ext.host} ↗</a>`}
+                  ${() => (ext) => html`<a href=${ext.url} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-200 bg-stone-50 px-2 py-1 text-[11px] text-stone-600 transition-colors hover:border-emerald-500 hover:text-emerald-800">${ext.host} <${Icon} name="lucide:external-link" size="10" /></a>`}
                 <//>
               </div>
             </div>
           </div>
 
-          ${() => combinedGallery().length > 0 ? html`
-            <section class="space-y-2">
-              <div class="flex items-center justify-between">
-                <h4 class="text-xs font-semibold uppercase tracking-wide text-stone-500">Wikipedia, Wikimedia & GBIF Media Gallery (${() => combinedGallery().length})</h4>
-                <span class="text-[11px] text-stone-400">Click any thumbnail to preview above</span>
-              </div>
-              <div class="flex gap-3 overflow-x-auto pb-2">
-                <${For} each=${combinedGallery}>
-                  ${() => (m) => html`
-                    <button type="button"
-                      onClick=${() => { setHeroImgFailed(false); setCustomGalleryMedia(m); }}
-                      class=${() => cn("relative w-36 shrink-0 cursor-pointer overflow-hidden rounded-lg border bg-stone-50 text-left transition hover:border-emerald-500",
-                        customGalleryMedia()?.src === m.src ? "border-emerald-600 ring-2 ring-emerald-500/30" : "border-stone-200")}
-                    >
-                      <img src=${m.src} alt=${m.title} loading="lazy" class="h-24 w-full object-cover" />
-                      <span class=${cn("absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-semibold", m.source === "GBIF" ? "bg-indigo-900/80 text-white" : "bg-stone-900/75 text-white")}>${m.source}</span>
-                      <p class="truncate p-1.5 text-[10px] text-stone-600">${m.title}</p>
-                    </button>`}
-                <//>
-              </div>
-            </section>` : null}
+          <${SpeciesOccurrenceMap} county=${county} taxon=${taxon} gbifKey=${gbifKey} sightings=${displayedSightings} />
 
           ${() => gbifAnalyticsQuery.isPending
-            ? html`<div class="shimmer-bg h-28 rounded-xl"></div>`
+            ? html`<div class="shimmer-bg h-44 rounded-xl"></div>`
             : gbifAnalytics()?.total > 0 ? html`
               <section class="space-y-3 rounded-xl border border-indigo-200/80 bg-indigo-50/35 p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 class="text-xs font-bold uppercase tracking-wide text-indigo-950">GBIF County Occurrence Analytics (${() => county().name})</h4>
+                    <h4 class="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-indigo-950">
+                      <${Icon} name="lucide:bar-chart-3" size="14" class="text-indigo-700" />
+                      GBIF County Occurrence Analytics (${() => county().name})
+                    </h4>
                     <p class="text-[11px] text-indigo-900/75">
                       ${() => gbifAnalytics().total.toLocaleString()} georeferenced records
                       ${() => (gbifAnalytics().minYear && gbifAnalytics().maxYear ? ` · Spanning ${gbifAnalytics().minYear}–${gbifAnalytics().maxYear}` : "")}
-                      ${() => (gbifAnalytics().peakMonth ? ` · Peak activity in ${gbifAnalytics().peakMonth}` : "")}
                     </p>
                   </div>
-                  <a href=${() => gbifAnalytics().portalUrl} target="_blank" rel="noopener noreferrer" class="text-xs font-semibold text-indigo-700 hover:underline">Explore on GBIF.org ↗</a>
+                  <a href=${() => gbifAnalytics().portalUrl} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 text-xs font-semibold text-indigo-700 hover:underline">
+                    Explore on GBIF.org <${Icon} name="lucide:external-link" size="11" />
+                  </a>
                 </div>
                 <div class="grid gap-4 md:grid-cols-12">
                   <div class="rounded-lg border border-indigo-100 bg-white p-3 md:col-span-6">
-                    <p class="mb-2 text-[11px] font-semibold text-stone-600">Monthly Seasonality (GBIF Occurrences)</p>
-                    <div class="flex h-20 items-end gap-1.5">
-                      <${For} each=${() => gbifAnalytics().monthCounts}>
-                        ${() => (m) => html`
-                          <div class="flex flex-1 flex-col items-center gap-1" title=${`${m.month}: ${m.count.toLocaleString()} records`}>
-                            <div class="flex h-14 w-full items-end rounded-xs bg-stone-100">
-                              <div class=${cn("w-full rounded-xs transition-all", m.isPeak ? "bg-emerald-600" : "bg-indigo-600")} style=${`height:${m.count > 0 ? Math.max(8, m.pct) : 0}%`}></div>
-                            </div>
-                            <span class=${cn("text-[9px] font-medium", m.isPeak ? "font-bold text-emerald-700" : "text-stone-500")}>${m.month}</span>
-                          </div>`}
+                    <p class="mb-2 text-[11px] font-semibold text-stone-600">Monthly Seasonality (Chart.js)</p>
+                    <${MonthlyPhenologyChart} months=${() => gbifAnalytics().monthCounts} />
+                  </div>
+                  <div class="rounded-lg border border-indigo-100 bg-white p-3 md:col-span-6">
+                    <p class="mb-2 text-[11px] font-semibold text-stone-600">Multi-Year Trend (Observable Plot)</p>
+                    ${() => gbifAnalytics().yearCounts?.length
+                      ? html`<${YearlyTrendPlot} years=${() => gbifAnalytics().yearCounts} />`
+                      : html`<p class="py-10 text-center text-xs text-stone-400">No yearly facet series available.</p>`}
+                  </div>
+                </div>
+                <div class="grid gap-4 rounded-lg border border-indigo-100 bg-white p-3 md:grid-cols-2">
+                  <div>
+                    <p class="mb-1.5 text-[11px] font-semibold text-stone-600">Record Types (Basis of Record)</p>
+                    <div class="mb-2 flex h-2 w-full overflow-hidden rounded-full bg-stone-100">
+                      <${For} each=${() => gbifAnalytics().basis}>
+                        ${() => (b, idx) => html`<div class=${cn("h-full", idx() === 0 ? "bg-indigo-600" : idx() === 1 ? "bg-emerald-500" : idx() === 2 ? "bg-amber-500" : "bg-stone-400")} style=${`width:${Math.max(2, b.pct)}%`} title=${`${formatGbifEnum(b.name)}: ${b.count.toLocaleString()} (${b.pct}%)`}></div>`}
+                      <//>
+                    </div>
+                    <div class="flex flex-wrap gap-1.5">
+                      <${For} each=${() => gbifAnalytics().basis}>
+                        ${() => (b) => html`<span class="rounded-md border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-[10px] font-medium text-indigo-900">${formatGbifEnum(b.name)}: ${b.count.toLocaleString()}</span>`}
                       <//>
                     </div>
                   </div>
-                  <div class="space-y-2.5 rounded-lg border border-indigo-100 bg-white p-3 md:col-span-6">
+                  ${() => gbifAnalytics().institutions?.length ? html`
                     <div>
-                      <p class="mb-1 text-[11px] font-semibold text-stone-600">Record Types (Basis of Record)</p>
-                      <div class="flex flex-wrap gap-1.5">
-                        <${For} each=${() => gbifAnalytics().basis}>
-                          ${() => (b) => html`<span class="rounded-md border border-indigo-100 bg-indigo-50/70 px-2 py-0.5 text-[10px] font-medium text-indigo-900">${formatGbifEnum(b.name)}: ${b.count.toLocaleString()}</span>`}
+                      <p class="mb-1.5 text-[11px] font-semibold text-stone-600">Top Collections & Institutions</p>
+                      <div class="flex flex-wrap gap-1">
+                        <${For} each=${() => gbifAnalytics().institutions}>
+                          ${() => (inst) => html`<span class="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] text-stone-700">${inst.name} (${inst.count.toLocaleString()})</span>`}
                         <//>
                       </div>
-                    </div>
-                    ${() => gbifAnalytics().institutions?.length ? html`
-                      <div>
-                        <p class="mb-1 text-[11px] font-semibold text-stone-600">Top Collections & Institutions</p>
-                        <div class="flex flex-wrap gap-1">
-                          <${For} each=${() => gbifAnalytics().institutions}>
-                            ${() => (inst) => html`<span class="rounded bg-stone-100 px-1.5 py-0.5 font-mono text-[10px] text-stone-700">${inst.name} (${inst.count.toLocaleString()})</span>`}
-                          <//>
-                        </div>
-                      </div>` : null}
-                  </div>
+                    </div>` : null}
                 </div>
               </section>` : null}
 
           <section class="space-y-3 rounded-xl border border-stone-200 bg-white p-4">
             <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-100 pb-2.5">
-              <h4 class="text-xs font-bold uppercase tracking-wide text-stone-600">GBIF Species Backbone & ChecklistBank Data</h4>
+              <h4 class="text-xs font-bold uppercase tracking-wide text-stone-600">GBIF Species Backbone & ChecklistBank Data (Sanitized HTML)</h4>
               <div class="flex flex-wrap gap-1.5">
                 <${For} each=${[["descriptions", "Descriptions"], ["distributions", "Distributions"], ["synonyms", "Synonyms"]]}>
                   ${() => ([k, lbl]) => html`
@@ -1068,16 +1929,16 @@ try {
               </div>
             </div>
             ${() => gbifQuery.isPending
-              ? html`<p class="text-xs text-stone-400">Querying GBIF Species API (profiles, descriptions, distributions, synonyms)…</p>`
+              ? html`<p class="text-xs text-stone-400">Querying GBIF Species API…</p>`
               : gbifDetailTab() === "descriptions"
                 ? gbifData()?.descriptions?.length
                   ? html`<div class="grid gap-3 md:grid-cols-2"><${For} each=${() => gbifData().descriptions}>${() => (d) => html`
                       <div class="rounded-lg border border-stone-200 bg-stone-50/70 p-3">
-                        <div class="mb-1 flex items-center justify-between gap-2">
+                        <div class="mb-1.5 flex items-center justify-between gap-2">
                           <span class="rounded bg-stone-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-stone-700">${d.type}</span>
                           <span class="truncate text-[10px] text-stone-400">${d.source}</span>
                         </div>
-                        <p class="line-clamp-5 text-xs leading-relaxed text-stone-700">${d.text}</p>
+                        <${SafeHtml} html=${d.html} class="line-clamp-6 text-xs leading-relaxed text-stone-700" />
                       </div>`}<//></div>`
                   : html`<p class="text-xs text-stone-400">No English checklist descriptions indexed in GBIF for this taxon.</p>`
                 : gbifDetailTab() === "distributions"
@@ -1093,14 +1954,14 @@ try {
                           ${d.source ? html`<p class="mt-1 truncate text-[10px] text-stone-400">${d.source}</p>` : null}
                         </div>`}<//></div>`
                     : html`<p class="text-xs text-stone-400">No GBIF Checklist distribution entries returned.</p>`
-                  : gbifData()?.synonyms?.length
-                    ? html`<div class="flex flex-wrap gap-2"><${For} each=${() => gbifData().synonyms}>${() => (s) => html`
+                  : filteredSynonyms().length
+                    ? html`<div class="flex flex-wrap gap-2"><${For} each=${filteredSynonyms}>${() => (s) => html`
                         <div class="rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-1.5 text-xs">
                           <span class="font-medium italic text-stone-800">${s.canonicalName || s.scientificName}</span>
                           ${s.authorship ? html`<span class="ml-1 text-[11px] text-stone-500">${s.authorship}</span>` : null}
                           ${s.publishedIn ? html`<p class="text-[10px] text-stone-400">${s.publishedIn}</p>` : null}
                         </div>`}<//></div>`
-                    : html`<p class="text-xs text-stone-400">No taxonomic synonyms listed in GBIF Backbone.</p>`}
+                    : html`<p class="text-xs text-stone-400">No taxonomic synonyms matched.</p>`}
           </section>
 
           <div class="grid gap-4 md:grid-cols-2">
@@ -1116,15 +1977,42 @@ try {
                     : html`<p class="text-xs text-stone-400">Taxonomy unavailable</p>`}
             </div>
             <div class="rounded-xl border border-stone-200 bg-white p-3.5">
-              <h4 class="mb-2 text-xs font-semibold uppercase tracking-wide text-stone-500">Vernacular & Multilingual Names (GBIF)</h4>
+              <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <h4 class="text-xs font-semibold uppercase tracking-wide text-stone-500">Vernacular & Multilingual Names (GBIF)</h4>
+                ${() => (gbifData()?.vernaculars?.length ?? 0) > 4 || (gbifData()?.synonyms?.length ?? 0) > 4 ? html`
+                  <input type="search" value=${nameFuzzyQuery} onInput=${(e) => setNameFuzzyQuery(e.currentTarget.value)}
+                    placeholder="Fuse.js filter names/synonyms…"
+                    class="h-6 w-44 rounded-md border border-stone-300 bg-stone-50 px-2 text-[11px] focus:border-emerald-600 focus:bg-white focus:outline-none" />` : null}
+              </div>
               ${() => gbifQuery.isPending
                 ? html`<p class="text-xs text-stone-400">Querying GBIF species API…</p>`
-                : gbifData()?.vernaculars?.length
-                  ? html`<div class="flex flex-wrap gap-1.5"><${For} each=${() => gbifData().vernaculars}>${() => (v) => html`
+                : filteredVernaculars().length
+                  ? html`<div class="flex flex-wrap gap-1.5"><${For} each=${filteredVernaculars}>${() => (v) => html`
                       <span class="rounded-full border border-stone-200 bg-stone-50 px-2.5 py-0.5 text-[11px] text-stone-700">${v.vernacularName}${v.language ? html`<span class="ml-1 text-[10px] uppercase text-stone-400">${v.language}</span>` : null}</span>`}<//></div>`
-                  : html`<p class="text-xs text-stone-400">No additional GBIF vernacular names found.</p>`}
+                  : html`<p class="text-xs text-stone-400">No GBIF vernacular names matched.</p>`}
             </div>
           </div>
+
+          ${() => combinedGallery().length > 0 ? html`
+            <section class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h4 class="text-xs font-semibold uppercase tracking-wide text-stone-500">Wikipedia, Wikimedia & GBIF Media Gallery (${() => combinedGallery().length})</h4>
+                <span class="text-[11px] text-stone-400">Click any image to open lightbox</span>
+              </div>
+              <div class="flex gap-3 overflow-x-auto pb-2">
+                <${For} each=${combinedGallery}>
+                  ${() => (m, idx) => html`
+                    <button type="button" onClick=${() => openLightbox(combinedGallery(), idx())}
+                      class="group/gal relative w-36 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-stone-200 bg-stone-50 text-left transition hover:border-emerald-400">
+                      <img src=${m.thumb || m.src} alt=${m.title} loading="lazy"
+                        onError=${(e) => { e.currentTarget.onerror = null; const btn = e.currentTarget.closest("button"); if (btn) btn.style.display = "none"; }}
+                        class="h-24 w-full object-cover transition-transform duration-200 group-hover/gal:scale-105" />
+                      <span class=${cn("absolute top-1.5 right-1.5 rounded px-1.5 py-0.5 text-[9px] font-semibold", m.source === "GBIF" ? "bg-indigo-900/80 text-white" : "bg-stone-900/75 text-white")}>${m.source}</span>
+                      <p class="truncate p-1.5 text-[10px] text-stone-600">${m.title}</p>
+                    </button>`}
+                <//>
+              </div>
+            </section>` : null}
 
           ${() => wikiDeepData().relatedPages?.length > 0 ? html`
             <section class="space-y-2">
@@ -1147,48 +2035,72 @@ try {
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h4 class="text-sm font-bold text-stone-900">Local County Sightings & Specimen Records</h4>
-                <p class="text-xs text-stone-500">Infinite-scroll stream combining iNaturalist observations & GBIF bounding-box occurrences in ${() => county().name}</p>
+                <p class="text-xs text-stone-500">Infinite-scroll stream combining iNaturalist & GBIF records in ${() => county().name}</p>
               </div>
               <div class="flex flex-wrap items-center gap-1.5 text-xs">
                 <${For} each=${() => [
-                  ["all", "All Sources"],
-                  ["inat", `iNat (${sightingsCounts().inatTotal.toLocaleString()})`],
-                  ["gbif", `GBIF (${sightingsCounts().gbifTotal.toLocaleString()})`],
-                  ["gbif-specimens", "🏛️ Specimens Only"],
+                  ["all", "All Sources", false],
+                  ["inat", `iNat (${inatBadgeCount().toLocaleString()})`, false],
+                  ["gbif", `GBIF (${gbifBadgeCount().toLocaleString()})`, !gbifQuery.isPending && !gbifKey()],
+                  ["gbif-specimens", "Specimens Only", !gbifQuery.isPending && !gbifKey()],
                 ]}>
-                  ${() => ([id, lbl]) => html`<${Button} variant=${() => (sightingsFilter() === id ? "primary" : "outline")} class="h-7 px-2.5 text-[11px]" onClick=${() => setSightingsFilter(id)}>${lbl}<//>`}
+                  ${() => ([id, lbl, isDisabled]) => html`
+                    <${Button}
+                      variant=${() => (sightingsFilter() === id ? "primary" : "outline")}
+                      disabled=${isDisabled}
+                      class="h-7 px-2.5 text-[11px]"
+                      onClick=${() => setSightingsFilter(id)}
+                    >${lbl}<//>`}
                 <//>
+                ${() => outsidePolygonCount() > 0 ? html`
+                  <${Button}
+                    variant=${() => (strictPolygonOnly() ? "primary" : "outline")}
+                    class="h-7 px-2.5 text-[11px]"
+                    onClick=${() => setStrictPolygonOnly((v) => !v)}
+                  >
+                    <${Icon} name="lucide:hexagon" size="12" />
+                    ${() => (strictPolygonOnly() ? "Inside Polygon Only" : `Hide ${outsidePolygonCount()} BBox Edge`)}
+                  <//>` : null}
               </div>
             </div>
             ${() => sightingsQuery.isPending
               ? html`<div class="grid gap-3 sm:grid-cols-2"><div class="shimmer-bg h-24 rounded-xl"></div><div class="shimmer-bg h-24 rounded-xl"></div></div>`
               : sightingsQuery.isError
                 ? html`<p class="text-xs text-red-600">Failed to load local sightings.</p>`
-                : allSightings().length === 0
-                  ? html`<p class="text-xs text-stone-500">No individual local records returned for this filter.</p>`
-                  : html`<div class="grid gap-3 sm:grid-cols-2"><${For} each=${allSightings}>${() => (rec) => html`
-                      <a href=${rec.url} target="_blank" rel="noopener noreferrer" class="flex gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 transition hover:border-emerald-400 hover:bg-white">
+                : displayedSightings().length === 0
+                  ? html`<div class="rounded-xl border border-stone-200 bg-stone-50 p-6 text-center text-xs text-stone-500">${!gbifKey() && sightingsFilter().startsWith("gbif") ? "No matching GBIF taxon key was found for this species." : "No individual local records returned for this filter."}</div>`
+                  : html`<div class="grid gap-3 sm:grid-cols-2"><${For} each=${displayedSightings}>${() => (rec) => html`
+                      <div class="flex gap-3 rounded-xl border border-stone-200 bg-stone-50/70 p-2.5 transition hover:border-emerald-400 hover:bg-white hover:shadow-xs">
                         <div class="h-20 w-20 shrink-0 overflow-hidden rounded-lg bg-stone-200">
                           ${rec.photoUrl
-                            ? html`<img src=${rec.photoUrl} alt="Sighting" loading="lazy" class="h-full w-full object-cover" />`
-                            : html`<div class="flex h-full items-center justify-center text-[10px] text-stone-500">${rec.source === "GBIF" ? "🏛️ Specimen" : "📍 Record"}</div>`}
+                            ? html`<button type="button" onClick=${() => openLightbox([{ src: rec.fullPhotoUrl || rec.photoUrl, thumb: rec.photoUrl, title: rec.placeGuess, source: rec.source, caption: `${rec.dateFmt.label} · By ${rec.observer}` }], 0)} class="h-full w-full cursor-zoom-in">
+                                <img src=${rec.photoUrl} alt="Sighting" loading="lazy" onError=${(e) => { e.currentTarget.onerror = null; e.currentTarget.style.display = "none"; }} class="h-full w-full object-cover" />
+                              </button>`
+                            : html`<div class="flex h-full items-center justify-center text-[10px] font-medium text-stone-500">${rec.source === "GBIF" ? "🏛️ Specimen" : "📍 Record"}</div>`}
                         </div>
-                        <div class="min-w-0 flex-1">
-                          <div class="flex items-center justify-between gap-1">
-                            <span class=${cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", rec.source === "iNaturalist" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800")}>${rec.source}</span>
-                            <span class="text-[11px] text-stone-500 tabular-nums">${rec.observedOn}</span>
+                        <a href=${rec.url} target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1">
+                          <div class="flex flex-wrap items-center justify-between gap-1">
+                            <div class="flex flex-wrap items-center gap-1">
+                              <span class=${cn("rounded px-1.5 py-0.5 text-[10px] font-semibold", rec.source === "iNaturalist" ? "bg-emerald-100 text-emerald-800" : "bg-indigo-100 text-indigo-800")}>${rec.source}</span>
+                              ${rec.qualityRaw === "research" ? html`<span class="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-medium text-emerald-700">✓ Research</span>` : null}
+                              ${rec.source === "GBIF" && rec.inPolygon === false ? html`<span class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-800">BBox Edge</span>` : null}
+                            </div>
+                            <span class="text-[11px] text-stone-500 tabular-nums" title=${rec.dateFmt.relative}>
+                              ${rec.dateFmt.label}${rec.dateFmt.relative ? ` · ${rec.dateFmt.relative}` : ""}
+                            </span>
                           </div>
                           <p class="mt-1 truncate text-xs font-medium text-stone-800">${rec.placeGuess}</p>
                           <p class="truncate text-[11px] text-stone-500">By ${rec.observer} · ${rec.quality}</p>
-                          ${rec.basis || rec.coords ? html`<p class="mt-0.5 truncate text-[10px] text-stone-400">${[rec.basis, rec.coords].filter(Boolean).join(" · ")}</p>` : null}
-                        </div>
-                      </a>`}<//></div>`}
+                          ${rec.basisHtml ? html`<${SafeHtml} html=${rec.basisHtml} class="mt-0.5 line-clamp-1 text-[10px] text-stone-500" />` : null}
+                          ${rec.coords ? html`<p class="mt-0.5 truncate font-mono text-[10px] text-stone-400">${rec.coords}</p>` : null}
+                        </a>
+                      </div>`}<//></div>`}
             <div ref=${(el) => (modalSentinelEl = el)} class="flex flex-col items-center justify-center gap-2 py-4 text-xs text-stone-500">
               ${() => sightingsQuery.isFetchingNextPage
                 ? html`<span class="animate-pulse font-medium text-emerald-700">Loading more county sightings & GBIF records…</span>`
                 : !sightingsQuery.isPending && sightingsQuery.hasNextPage
                   ? html`<${Button} variant="outline" onClick=${() => sightingsQuery.fetchNextPage()}>Scroll or click to load more sightings<//>`
-                  : !sightingsQuery.isPending && allSightings().length > 0
+                  : !sightingsQuery.isPending && displayedSightings().length > 0
                     ? html`<span>All available local records loaded.</span>` : null}
             </div>
           </section>
@@ -1203,23 +2115,30 @@ try {
     const [debouncedCountyInput, setDebouncedCountyInput] = createSignal("");
     const [countyDropdownOpen, setCountyDropdownOpen] = createSignal(false);
     const [speciesSearchInput, setSpeciesSearchInput] = createSignal("");
+    const [fuzzyFilter, setFuzzyFilter] = createSignal("");
     const [selectedSpeciesIndex, setSelectedSpeciesIndex] = createSignal(null);
     const [resolvingQuickCounty, setResolvingQuickCounty] = createSignal(null);
-    const [sortBy, setSortBy] = createSignal("count-desc");
-    const [viewMode, setViewMode] = createSignal("grid");
-    let gridSentinelEl, countySearchBoxEl, countyInputEl, speciesInputEl;
+    const [wikiExpanded, setWikiExpanded] = createSignal(false);
+    const [showCountyMap, setShowCountyMap] = createSignal(false);
+    const [showTopBtn, setShowTopBtn] = createSignal(false);
+    let gridSentinelEl, countyComboboxEl;
 
     onSettled(() => {
       const onDocClick = (e) => {
-        if (countySearchBoxEl && !countySearchBoxEl.contains(e.target)) setCountyDropdownOpen(false);
+        if (countyComboboxEl && !countyComboboxEl.contains(e.target)) setCountyDropdownOpen(false);
       };
+      const onScroll = () => setShowTopBtn(window.scrollY > 650);
       document.addEventListener("pointerdown", onDocClick);
-      return () => document.removeEventListener("pointerdown", onDocClick);
+      window.addEventListener("scroll", onScroll, { passive: true });
+      return () => {
+        document.removeEventListener("pointerdown", onDocClick);
+        window.removeEventListener("scroll", onScroll);
+      };
     });
 
     createEffect(() => countyInput(), (v) => {
       const trimmed = v.trim();
-      if (trimmed.length >= 2) setCountyDropdownOpen(true);
+      setCountyDropdownOpen(trimmed.length >= 2);
       const t = setTimeout(() => setDebouncedCountyInput(trimmed), 280);
       return () => clearTimeout(t);
     });
@@ -1239,6 +2158,7 @@ try {
       queryFn: () => fetchCountyDetails(machineSnap().context.county.id),
     }));
     const activeCounty = createMemo(() => qVal(countyMetaQuery) || machineSnap().context.county);
+    const countyArea = createMemo(() => computeAreaStats(activeCounty().geometry));
     const weatherQuery = useQuery(() => ({
       queryKey: ["county-weather", activeCounty().lat, activeCounty().lng],
       queryFn: () => fetchCountyWeather(activeCounty().lat, activeCounty().lng),
@@ -1248,7 +2168,7 @@ try {
       queryFn: () => fetchCountyWikiSummary(activeCounty()),
     }));
     const countyGbifQuery = useQuery(() => ({
-      queryKey: ["county-gbif-stats", activeCounty().id, activeCounty().bbox?.swlat],
+      queryKey: ["county-gbif-stats", activeCounty().id, activeCounty().bbox.swlat],
       queryFn: () => fetchCountyGbifStats(activeCounty().bbox),
     }));
     const countyWiki = () => qVal(countyWikiQuery);
@@ -1258,7 +2178,6 @@ try {
       queryFn: () => searchCounties(debouncedCountyInput()),
       enabled: debouncedCountyInput().length >= 2,
     }));
-
     const speciesQuery = useInfiniteQuery(() => {
       const c = machineSnap().context;
       return {
@@ -1269,46 +2188,41 @@ try {
       };
     });
 
-    const rawSpecies = createMemo(() =>
+    const allSpecies = createMemo(() =>
       speciesQuery.isPending || speciesQuery.isError ? []
         : R.pipe(speciesQuery.data?.pages ?? [], R.flatMap((p) => p.results), R.uniqueBy((i) => i.taxon.id))
     );
-
-    const allSpecies = createMemo(() => {
-      const list = rawSpecies();
-      const mode = sortBy();
-      if (mode === "count-asc") return R.sortBy(list, [(x) => x.count, "asc"]);
-      if (mode === "common-asc") return R.sortBy(list, [(x) => (x.taxon.preferred_common_name || x.taxon.name).toLowerCase(), "asc"]);
-      if (mode === "sci-asc") return R.sortBy(list, [(x) => x.taxon.name.toLowerCase(), "asc"]);
-      return list;
+    const speciesFuse = createMemo(() => new Fuse(allSpecies(), {
+      keys: [
+        { name: "taxon.preferred_common_name", weight: 2 },
+        { name: "taxon.name", weight: 1.8 },
+        { name: "taxon.iconic_taxon_name", weight: 0.8 },
+        { name: "taxon.conservation_status.status_name", weight: 0.6 },
+      ],
+      threshold: 0.35,
+      ignoreLocation: true,
+    }));
+    const displayedSpecies = createMemo(() => {
+      const q = fuzzyFilter().trim();
+      const list = allSpecies();
+      if (!q) return list;
+      return speciesFuse().search(q).map((r) => r.item);
     });
-
     const totalSpeciesCount = createMemo(() => (speciesQuery.isPending || speciesQuery.isError ? 0 : speciesQuery.data?.pages?.[0]?.total_results ?? 0));
 
     createEffect(() => {
       const c = machineSnap().context;
       return [c.county.id, c.taxonGroup, c.statusFilter, c.searchText];
-    }, () => setSelectedSpeciesIndex(null));
+    }, () => { setSelectedSpeciesIndex(null); });
+    createEffect(() => activeCounty().id, () => { setWikiExpanded(false); setFuzzyFilter(""); });
 
     useInfiniteSentinel(() => gridSentinelEl, speciesQuery, { rootMargin: "420px" });
 
-    const clearCountySearch = () => {
-      setCountyInput("");
-      setDebouncedCountyInput("");
-      setCountyDropdownOpen(false);
-      if (countyInputEl) countyInputEl.value = "";
-    };
-
-    const clearSpeciesSearch = () => {
-      setSpeciesSearchInput("");
-      if (speciesInputEl) speciesInputEl.value = "";
-    };
-
     async function selectPlaceRecord(place) {
+      setCountyDropdownOpen(false);
+      setCountyInput(""); setDebouncedCountyInput("");
       send({ type: "SET_COUNTY", county: await fetchCountyDetails(place.id) });
-      clearCountySearch();
     }
-
     async function handleQuickCounty(label) {
       if (label.startsWith("Tarrant County")) return send({ type: "SET_COUNTY", county: DEFAULT_COUNTY });
       setResolvingQuickCounty(label);
@@ -1317,104 +2231,125 @@ try {
         if (matches.length) await selectPlaceRecord(matches[0]);
       } finally { setResolvingQuickCounty(null); }
     }
+    const isQuickCountyActive = (label) => {
+      const [cName, stAbbr] = label.split(",").map((s) => s.trim().toLowerCase());
+      const disp = activeCounty().display_name.toLowerCase();
+      if (!disp.includes(cName)) return false;
+      if (!stAbbr) return true;
+      const fullSt = US_STATES[stAbbr.toUpperCase()]?.replace(/_/g, " ").toLowerCase();
+      return disp.includes(stAbbr) || (fullSt ? disp.includes(fullSt) : true);
+    };
 
     const selectedSpecies = createMemo(() => {
-      const idx = selectedSpeciesIndex(), list = allSpecies();
+      const idx = selectedSpeciesIndex(), list = displayedSpecies();
       return idx !== null && idx >= 0 && idx < list.length ? list[idx] : null;
     });
     const canPrevModal = () => selectedSpeciesIndex() > 0 && selectedSpeciesIndex() !== null;
     const canNextModal = () => {
       const idx = selectedSpeciesIndex();
-      return idx !== null && (idx < allSpecies().length - 1 || Boolean(speciesQuery.hasNextPage));
+      return idx !== null && (idx < displayedSpecies().length - 1 || (!fuzzyFilter().trim() && Boolean(speciesQuery.hasNextPage)));
     };
-
     async function stepModal(delta) {
       const idx = selectedSpeciesIndex();
       if (idx === null) return;
       const next = idx + delta;
-      if (next >= 0 && next < allSpecies().length) setSelectedSpeciesIndex(next);
-      else if (delta > 0 && speciesQuery.hasNextPage && !speciesQuery.isFetchingNextPage) {
+      if (next >= 0 && next < displayedSpecies().length) setSelectedSpeciesIndex(next);
+      else if (delta > 0 && !fuzzyFilter().trim() && speciesQuery.hasNextPage && !speciesQuery.isFetchingNextPage) {
         await speciesQuery.fetchNextPage();
-        if (next < allSpecies().length) setSelectedSpeciesIndex(next);
+        if (next < displayedSpecies().length) setSelectedSpeciesIndex(next);
       }
     }
 
     return html`
-      <div class="min-h-screen">
-        <header class="border-b border-stone-200 bg-gradient-to-b from-emerald-950/[0.03] to-white shadow-2xs">
+      <div class="min-h-screen bg-gradient-to-b from-emerald-50/40 via-stone-50 to-stone-50">
+        <header class="border-b border-stone-200/90 bg-white/95 shadow-2xs">
           <div class="mx-auto max-w-7xl space-y-4 px-4 py-5 sm:px-6">
             <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
               <div>
                 <div class="flex flex-wrap items-center gap-2.5">
-                  <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-800 text-lg text-white shadow-2xs">🦉</span>
+                  <span class="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-800 shadow-2xs">
+                    <${Icon} name="lucide:binoculars" size="20" />
+                  </span>
                   <h1 class="text-xl font-bold tracking-tight text-stone-900 sm:text-2xl">${() => activeCounty().name} Wildlife Explorer</h1>
                   <${Badge} variant="primary">${() => activeCounty().display_name}<//>
-                  <span class="hidden font-mono text-[11px] text-stone-400 sm:inline">
-                    ${() => `${activeCounty().lat.toFixed(2)}°N, ${Math.abs(activeCounty().lng).toFixed(2)}°W`}
-                  </span>
+                  ${() => countyArea() ? html`<${Badge} variant="outline">${() => countyArea().sqMi.toLocaleString()} mi² (${() => countyArea().sqKm.toLocaleString()} km²)<//>` : null}
                 </div>
                 <p class="mt-1.5 text-xs text-stone-600 sm:text-sm">
-                  Live biodiversity field guide combining <span class="font-semibold text-stone-800">iNaturalist</span>,
+                  Live biodiversity atlas powered by <span class="font-semibold text-stone-800">iNaturalist</span>,
                   <span class="font-semibold text-stone-800">Wikipedia</span>,
                   <span class="font-semibold text-stone-800">GBIF</span>,
-                  <span class="font-semibold text-stone-800">Wikidata / Commons</span> &
+                  <span class="font-semibold text-stone-800">Leaflet + Turf</span>,
+                  <span class="font-semibold text-stone-800">Chart.js + Plot</span> &
                   <span class="font-semibold text-stone-800">Open-Meteo</span>.
                 </p>
               </div>
               <div class="flex flex-wrap items-center gap-2 text-xs">
-                <div class="rounded-full border border-emerald-200 bg-emerald-50/70 px-3.5 py-1.5">
-                  <span class="text-emerald-800">Observed Species: </span>
-                  <span class="font-bold text-emerald-950 tabular-nums">${() => (speciesQuery.isPending ? "…" : totalSpeciesCount().toLocaleString())}</span>
+                <div class="rounded-full border border-stone-200 bg-stone-50 px-3.5 py-1.5">
+                  <span class="text-stone-500">iNat Species: </span>
+                  <span class="font-bold text-emerald-700 tabular-nums">${() => (speciesQuery.isPending ? "…" : totalSpeciesCount().toLocaleString())}</span>
                 </div>
                 ${() => countyGbif() ? html`
                   <a href=${() => countyGbif().portalUrl} target="_blank" rel="noopener noreferrer"
-                    class="rounded-full border border-indigo-200 bg-indigo-50/70 px-3.5 py-1.5 transition hover:border-indigo-400"
-                    title="Total GBIF occurrences and preserved specimens inside county bounding box">
-                    <span class="text-indigo-800">GBIF Records: </span>
+                    class="rounded-full border border-indigo-200 bg-indigo-50/70 px-3.5 py-1.5 transition hover:border-indigo-400">
+                    <span class="text-indigo-800">GBIF Box: </span>
                     <span class="font-bold text-indigo-950 tabular-nums">${() => countyGbif().totalCount.toLocaleString()}</span>
                     <span class="ml-1 text-[11px] text-indigo-700">(${() => countyGbif().preservedCount.toLocaleString()} specimens) ↗</span>
                   </a>` : countyGbifQuery.isPending ? html`<div class="rounded-full border border-stone-200 bg-stone-50 px-3.5 py-1.5 text-stone-400">Loading GBIF telemetry…</div>` : null}
                 <div class="rounded-full border border-stone-200 bg-stone-50 px-3.5 py-1.5">
                   ${() => weatherQuery.isPending || weatherQuery.isError
                     ? html`<span class="text-stone-500">Checking field weather…</span>`
-                    : html`<span class="font-medium text-stone-800">${() => formatWeatherCode(weatherQuery.data.current.weather_code, weatherQuery.data.current.is_day)} · ${() => Math.round(weatherQuery.data.current.temperature_2m)}°F · RH ${() => weatherQuery.data.current.relative_humidity_2m}% · Wind ${() => Math.round(weatherQuery.data.current.wind_speed_10m)} mph</span>`}
+                    : html`<span class="font-medium text-stone-800">${() => formatWeatherCode(weatherQuery.data.current.weather_code, weatherQuery.data.current.is_day)} · ${() => Math.round(weatherQuery.data.current.temperature_2m)}°F · ${() => Math.round(weatherQuery.data.current.relative_humidity_2m)}% RH · ${() => Math.round(weatherQuery.data.current.wind_speed_10m)} mph</span>`}
                 </div>
+                <${Button} variant=${() => (showCountyMap() ? "primary" : "outline")} class="rounded-full px-3.5 py-1.5 text-xs" onClick=${() => setShowCountyMap((v) => !v)}>
+                  <${Icon} name="lucide:map" size="13" />
+                  ${() => (showCountyMap() ? "Hide Map" : "County Map")}
+                <//>
               </div>
             </div>
 
+            ${() => showCountyMap() ? html`<${CountyMapPanel} county=${activeCounty} />` : null}
+
             ${() => countyWiki() ? html`
-              <div class="flex flex-col gap-3 rounded-xl border border-stone-200/90 bg-stone-50/80 p-3 sm:flex-row sm:items-center">
+              <div class="flex flex-col gap-3 rounded-xl border border-stone-200/90 bg-stone-50/70 p-3 sm:flex-row sm:items-center">
                 ${countyWiki().thumbnail?.source ? html`<img src=${countyWiki().thumbnail.source} alt=${countyWiki().title || activeCounty().name} class="h-14 w-20 shrink-0 rounded-lg border border-stone-200 object-cover" />` : null}
                 <div class="min-w-0 flex-1">
                   <div class="flex flex-wrap items-center gap-2">
-                    <span class="text-[11px] font-bold uppercase tracking-wide text-emerald-800">Wikipedia Regional Context</span>
+                    <span class="text-[11px] font-bold uppercase tracking-wide text-stone-500">Wikipedia Regional Context</span>
                     ${countyWiki().description ? html`<span class="text-[11px] text-stone-500">· ${countyWiki().description}</span>` : null}
                   </div>
-                  <p class="mt-0.5 line-clamp-2 text-xs leading-relaxed text-stone-700">${countyWiki().extract}</p>
+                  <p class=${() => cn("mt-0.5 text-xs leading-relaxed text-stone-700", wikiExpanded() ? "" : "line-clamp-2")}>${countyWiki().extract}</p>
                 </div>
-                ${countyWiki().content_urls?.desktop?.page ? html`<a href=${countyWiki().content_urls.desktop.page} target="_blank" rel="noopener noreferrer" class="shrink-0 self-start rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:border-emerald-500 sm:self-center">County Wiki ↗</a>` : null}
+                <div class="flex shrink-0 items-center gap-2 self-start sm:self-center">
+                  <button type="button" onClick=${() => setWikiExpanded((v) => !v)} class="cursor-pointer rounded-lg border border-stone-200 bg-white px-2.5 py-1 text-[11px] font-medium text-stone-600 hover:border-stone-400">
+                    ${() => (wikiExpanded() ? "Less" : "More")}
+                  </button>
+                  ${countyWiki().content_urls?.desktop?.page ? html`<a href=${countyWiki().content_urls.desktop.page} target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 rounded-lg border border-stone-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-emerald-700 hover:border-emerald-500">County Wiki <${Icon} name="lucide:external-link" size="10" /></a>` : null}
+                </div>
               </div>` : null}
 
             <div class="grid items-center gap-3 md:grid-cols-12">
-              <div ref=${(el) => (countySearchBoxEl = el)} class="relative md:col-span-5">
-                <div class="relative flex items-center">
-                  <span class="pointer-events-none absolute left-3.5 text-xs text-stone-400">🔍</span>
-                  <input ref=${(el) => (countyInputEl = el)} type="text" value=${countyInput}
-                    onFocus=${() => { if (debouncedCountyInput().length >= 2) setCountyDropdownOpen(true); }}
-                    onKeyDown=${(e) => { if (e.key === "Escape") setCountyDropdownOpen(false); }}
-                    onInput=${(e) => setCountyInput(e.currentTarget.value)}
-                    placeholder="Switch county (e.g. Dallas County, Travis County, Boulder County)…"
-                    class="h-9 w-full rounded-full border border-stone-300 bg-stone-50/70 pr-8 pl-9 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs transition focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:text-sm" />
-                  ${() => countyInput().length > 0 ? html`
-                    <button type="button" onClick=${clearCountySearch} class="absolute right-2.5 cursor-pointer rounded-full p-1 text-xs text-stone-400 hover:text-stone-700" title="Clear county search">✕</button>
-                  ` : null}
-                </div>
+              <div ref=${(el) => (countyComboboxEl = el)} class="relative md:col-span-5">
+                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-stone-400">
+                  <${Icon} name="lucide:map-pin" size="14" />
+                </span>
+                <input type="search" value=${countyInput}
+                  onInput=${(e) => setCountyInput(e.currentTarget.value)}
+                  onFocus=${() => { if (countyInput().trim().length >= 2) setCountyDropdownOpen(true); }}
+                  onKeyDown=${(e) => {
+                    if (e.key === "Escape") setCountyDropdownOpen(false);
+                    else if (e.key === "Enter") {
+                      const first = countySearchQuery.data?.[0];
+                      if (first) { e.preventDefault(); selectPlaceRecord(first); }
+                    }
+                  }}
+                  placeholder="Switch county (e.g. Dallas County, Travis County, Boulder County)…"
+                  class="h-9 w-full rounded-full border border-stone-300 bg-stone-50/70 pr-4 pl-8 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs transition focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:text-sm" />
                 ${() => countyDropdownOpen() && debouncedCountyInput().length >= 2 ? html`
-                  <div class="absolute z-30 mt-1.5 max-h-72 w-full overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
+                  <div class="absolute z-40 mt-1.5 max-h-72 w-full overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
                     ${() => countySearchQuery.isPending
-                      ? html`<p class="p-2.5 text-xs text-stone-500">Searching counties & places…</p>`
+                      ? html`<p class="p-2 text-xs text-stone-500">Searching places…</p>`
                       : !(countySearchQuery.data ?? []).length
-                        ? html`<p class="p-2.5 text-xs text-stone-500">No matching counties found.</p>`
+                        ? html`<p class="p-2 text-xs text-stone-500">No matching counties found.</p>`
                         : html`<${For} each=${() => countySearchQuery.data ?? []}>${() => (place) => html`
                             <button type="button" onClick=${() => selectPlaceRecord(place)} class="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-emerald-50">
                               <span class="font-medium text-stone-800">${place.display_name || place.name}</span>
@@ -1422,13 +2357,12 @@ try {
                             </button>`}<//>`}
                   </div>` : null}
               </div>
-
               <div class="flex flex-wrap items-center gap-1.5 md:col-span-7">
                 <span class="mr-1 text-xs font-medium text-stone-500">Quick counties:</span>
                 <${For} each=${QUICK_COUNTIES}>
                   ${() => (label) => html`
                     <${Button}
-                      variant=${() => (activeCounty().display_name.toLowerCase().includes(label.split(",")[0].toLowerCase()) ? "primary" : "outline")}
+                      variant=${() => (isQuickCountyActive(label) ? "primary" : "outline")}
                       disabled=${() => resolvingQuickCounty() === label}
                       class="rounded-full px-3 py-1 text-xs"
                       onClick=${() => handleQuickCounty(label)}
@@ -1439,86 +2373,66 @@ try {
           </div>
         </header>
 
-        <section class="mx-auto max-w-7xl space-y-3 px-4 pt-5 sm:px-6">
-          <div class="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-            <div class="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-1">
-              <${For} each=${TAXON_GROUPS}>
-                ${() => (g) => html`
-                  <${Button} variant=${() => (machineSnap().context.taxonGroup === g.id ? "primary" : "outline")} class="shrink-0 rounded-full px-3 py-1.5 text-xs"
-                    onClick=${() => {
-                      const c = machineSnap().context;
-                      if (g.id === "all" && c.statusFilter === "all" && !c.searchText.trim()) send("RESET_FILTERS");
-                      else send({ type: "SET_TAXON", taxonGroup: g.id });
-                    }}><span>${g.icon}</span><span>${g.label}</span><//>`}
-              <//>
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="relative flex items-center">
-                <input ref=${(el) => (speciesInputEl = el)} type="text" value=${speciesSearchInput}
-                  onInput=${(e) => setSpeciesSearchInput(e.currentTarget.value)}
-                  placeholder="Filter species name…"
-                  class="h-8 w-44 rounded-lg border border-stone-300 bg-white pr-7 pl-3 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-52" />
-                ${() => speciesSearchInput().length > 0 ? html`
-                  <button type="button" onClick=${() => {
-                    clearSpeciesSearch();
-                    const c = machineSnap().context;
-                    if (c.taxonGroup === "all" && c.statusFilter === "all") send("RESET_FILTERS");
-                    else send({ type: "SET_SEARCH", searchText: "" });
-                  }} class="absolute right-2 cursor-pointer text-xs text-stone-400 hover:text-stone-700" title="Clear species filter">✕</button>
-                ` : null}
+        <section class="sticky top-0 z-20 border-b border-stone-200/80 bg-stone-50/90 backdrop-blur-md">
+          <div class="mx-auto max-w-7xl space-y-2.5 px-4 py-3.5 sm:px-6">
+            <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div class="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
+                <${For} each=${TAXON_GROUPS}>
+                  ${() => (g) => html`
+                    <${Button} variant=${() => (machineSnap().context.taxonGroup === g.id ? "primary" : "outline")} class="shrink-0 rounded-full px-3 py-1.5 text-xs"
+                      onClick=${() => {
+                        const c = machineSnap().context;
+                        if (g.id === "all" && c.statusFilter === "all" && !c.searchText.trim()) send("RESET_FILTERS");
+                        else send({ type: "SET_TAXON", taxonGroup: g.id });
+                      }}><span>${g.icon}</span><span>${g.label}</span><//>`}
+                <//>
               </div>
-
-              <select value=${() => machineSnap().context.statusFilter}
-                onChange=${(e) => {
-                  const s = e.currentTarget.value, c = machineSnap().context;
-                  if (s === "all" && c.taxonGroup === "all" && !c.searchText.trim()) send("RESET_FILTERS");
-                  else send({ type: "SET_STATUS", statusFilter: s });
-                }}
-                class="h-8 cursor-pointer rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium text-stone-700 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
-                <option value="all" selected=${() => machineSnap().context.statusFilter === "all"}>All Statuses</option>
-                <option value="native" selected=${() => machineSnap().context.statusFilter === "native"}>Native Only</option>
-                <option value="endemic" selected=${() => machineSnap().context.statusFilter === "endemic"}>Endemic Only</option>
-                <option value="threatened" selected=${() => machineSnap().context.statusFilter === "threatened"}>Threatened Only</option>
-                <option value="introduced" selected=${() => machineSnap().context.statusFilter === "introduced"}>Introduced Only</option>
-              </select>
-
-              <select value=${sortBy} onChange=${(e) => setSortBy(e.currentTarget.value)}
-                class="h-8 cursor-pointer rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium text-stone-700 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
-                <option value="count-desc">Sort: Most Observed</option>
-                <option value="count-asc">Sort: Rarest First</option>
-                <option value="common-asc">Sort: Common Name (A–Z)</option>
-                <option value="sci-asc">Sort: Scientific Name (A–Z)</option>
-              </select>
-
-              <div class="inline-flex rounded-lg border border-stone-300 bg-white p-0.5 shadow-2xs">
-                <button type="button" onClick=${() => setViewMode("grid")}
-                  class=${() => cn("cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition", viewMode() === "grid" ? "bg-emerald-800 text-white" : "text-stone-600 hover:text-stone-900")}>
-                  ⊞ Grid
-                </button>
-                <button type="button" onClick=${() => setViewMode("compact")}
-                  class=${() => cn("cursor-pointer rounded-md px-2 py-1 text-[11px] font-medium transition", viewMode() === "compact" ? "bg-emerald-800 text-white" : "text-stone-600 hover:text-stone-900")}>
-                  ☰ List
-                </button>
+              <div class="flex flex-wrap items-center gap-2">
+                <div class="relative">
+                  <span class="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-stone-400">
+                    <${Icon} name="lucide:search" size="13" />
+                  </span>
+                  <input type="search" value=${speciesSearchInput} onInput=${(e) => setSpeciesSearchInput(e.currentTarget.value)}
+                    placeholder="API search species…"
+                    class="h-8 w-44 rounded-lg border border-stone-300 bg-white pr-2.5 pl-7 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-48" />
+                </div>
+                <div class="relative">
+                  <span class="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-emerald-600">
+                    <${Icon} name="lucide:sparkles" size="13" />
+                  </span>
+                  <input type="search" value=${fuzzyFilter} onInput=${(e) => setFuzzyFilter(e.currentTarget.value)}
+                    placeholder="Fuse.js fuzzy refine…"
+                    class="h-8 w-44 rounded-lg border border-stone-300 bg-white pr-2.5 pl-7 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-48" />
+                </div>
+                <select value=${() => machineSnap().context.statusFilter}
+                  onChange=${(e) => {
+                    const s = e.currentTarget.value, c = machineSnap().context;
+                    if (s === "all" && c.taxonGroup === "all" && !c.searchText.trim()) send("RESET_FILTERS");
+                    else send({ type: "SET_STATUS", statusFilter: s });
+                  }}
+                  class="h-8 cursor-pointer rounded-lg border border-stone-300 bg-white px-2.5 text-xs font-medium text-stone-700 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20">
+                  <option value="all">All Statuses</option>
+                  <option value="native">Native Only</option>
+                  <option value="threatened">Threatened Only</option>
+                </select>
+                ${() => hasActiveFilters(machineSnap().context) || fuzzyFilter().trim() ? html`
+                  <${Button} variant="secondary" class="h-8 px-2.5 text-xs" onClick=${() => { setSpeciesSearchInput(""); setFuzzyFilter(""); send("RESET_FILTERS"); }}>
+                    <${Icon} name="lucide:rotate-ccw" size="12" /> Reset
+                  <//>` : null}
               </div>
-
-              ${() => hasActiveFilters(machineSnap().context) ? html`
-                <${Button} variant="secondary" class="h-8 px-2.5 text-xs" onClick=${() => { clearSpeciesSearch(); send("RESET_FILTERS"); }}>✕ Reset Filters<//>
-              ` : null}
             </div>
-          </div>
-
-          <div class="flex flex-wrap items-center justify-between gap-2 border-b border-stone-200/80 pb-3 text-xs text-stone-500">
-            <span>
-              Showing <strong class="text-stone-800">${() => allSpecies().length}</strong> of
-              <strong class="text-stone-800">${() => totalSpeciesCount().toLocaleString()}</strong> species in
-              <strong class="text-stone-800">${() => activeCounty().name}</strong> · Click any species for Wikipedia, GBIF & local sightings
-            </span>
-            <span class="font-mono text-[11px] text-stone-400">state: ${() => machineSnap().current} · place_id: ${() => activeCounty().id}</span>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
+              <span>
+                Showing <strong class="text-stone-800">${() => displayedSpecies().length}</strong>
+                ${() => (fuzzyFilter().trim() ? html` fuzzy matches (of ${allSpecies().length} loaded)` : null)}
+                {" "}of <strong class="text-stone-800">${() => totalSpeciesCount().toLocaleString()}</strong> species in <strong class="text-stone-800">${() => activeCounty().name}</strong>
+              </span>
+              <span class="font-mono text-[11px] text-stone-400">state: ${() => machineSnap().current} · place_id: ${() => activeCounty().id}</span>
+            </div>
           </div>
         </section>
 
-        <main class="mx-auto max-w-7xl px-4 py-5 sm:px-6">
+        <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
           ${() => speciesQuery.isPending
             ? html`<div class="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"><${For} each=${Array.from({ length: 12 })}>${() => () => html`
                 <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white">
@@ -1527,39 +2441,40 @@ try {
                 </div>`}<//></div>`
             : speciesQuery.isError
               ? html`<div class="rounded-xl border border-red-200 bg-red-50 p-6 text-sm text-red-700"><p class="font-semibold">Unable to load species for this county.</p><p class="mt-1 text-xs">${String(speciesQuery.error)}</p><${Button} variant="outline" class="mt-3" onClick=${() => speciesQuery.refetch()}>Retry<//></div>`
-              : allSpecies().length === 0
-                ? html`<div class="rounded-xl border border-stone-200 bg-white p-10 text-center text-sm text-stone-500">
-                    <p class="text-2xl">🔍</p>
-                    <p class="mt-2 font-semibold text-stone-800">No species matched your current filters in ${() => activeCounty().name}.</p>
-                    <${Button} variant="outline" class="mt-3" onClick=${() => { clearSpeciesSearch(); send("RESET_FILTERS"); }}>Reset All Filters<//>
+              : displayedSpecies().length === 0
+                ? html`<div class="rounded-2xl border border-stone-200 bg-white p-12 text-center">
+                    <div class="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-stone-100 text-stone-500">
+                      <${Icon} name="lucide:search-x" size="20" />
+                    </div>
+                    <p class="mt-3 text-sm font-semibold text-stone-700">No species matched those filters in ${() => activeCounty().name}.</p>
+                    <p class="mt-1 text-xs text-stone-500">Try clearing the search / fuzzy query or switching to All Wildlife.</p>
+                    ${() => hasActiveFilters(machineSnap().context) || fuzzyFilter().trim() ? html`<${Button} variant="outline" class="mt-4" onClick=${() => { setSpeciesSearchInput(""); setFuzzyFilter(""); send("RESET_FILTERS"); }}>Reset All Filters<//>` : null}
                   </div>`
-                : html`<div class=${() => (viewMode() === "compact" ? "grid gap-2.5 md:grid-cols-2" : "grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4")}>
-                    <${For} each=${allSpecies}>
-                      ${() => (item, idx) => html`
-                        <${SpeciesCard}
-                          item=${item}
-                          rank=${() => idx() + 1}
-                          viewMode=${viewMode}
-                          onSelect=${() => (picked) => {
-                            const foundIdx = allSpecies().findIndex((s) => s.taxon.id === picked.taxon.id);
-                            setSelectedSpeciesIndex(foundIdx >= 0 ? foundIdx : 0);
-                          }}
-                        />`}
-                    <//>
-                  </div>`}
+                : html`<div class="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"><${For} each=${displayedSpecies}>${() => (item) => html`
+                    <${SpeciesCard} item=${item} onSelect=${() => (picked) => {
+                      const idx = displayedSpecies().findIndex((s) => s.taxon.id === picked.taxon.id);
+                      setSelectedSpeciesIndex(idx >= 0 ? idx : 0);
+                    }} />`}<//></div>`}
 
           <div ref=${(el) => (gridSentinelEl = el)} class="mt-8 flex flex-col items-center justify-center gap-3 py-6 text-xs text-stone-500">
             ${() => speciesQuery.isFetchingNextPage
               ? html`<div class="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 font-medium text-emerald-800"><span class="inline-block h-2 w-2 animate-ping rounded-full bg-emerald-600"></span>Loading more species & Wikipedia thumbnails…</div>`
-              : !speciesQuery.isPending && speciesQuery.hasNextPage
-                ? html`<${Button} variant="outline" onClick=${() => speciesQuery.fetchNextPage()}>Load more species (${() => Math.max(0, totalSpeciesCount() - allSpecies().length).toLocaleString()} remaining)<//>`
-                : !speciesQuery.isPending && allSpecies().length > 0
+              : !speciesQuery.isPending && !fuzzyFilter().trim() && speciesQuery.hasNextPage
+                ? html`<${Button} variant="outline" onClick=${() => speciesQuery.fetchNextPage()}>Load more species (${() => (totalSpeciesCount() - allSpecies().length).toLocaleString()} remaining)<//>`
+                : !speciesQuery.isPending && displayedSpecies().length > 0
                   ? html`<span>End of observed species list for ${() => activeCounty().name}.</span>` : null}
           </div>
         </main>
 
+        ${() => showTopBtn() ? html`
+          <button type="button" onClick=${() => window.scrollTo({ top: 0, behavior: "smooth" })}
+            aria-label="Scroll to top"
+            class="fixed right-5 bottom-5 z-30 flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-stone-300 bg-white/95 text-stone-700 shadow-lg backdrop-blur-xs transition hover:border-emerald-500 hover:bg-emerald-700 hover:text-white">
+            <${Icon} name="lucide:arrow-up" size="16" />
+          </button>` : null}
+
         ${() => selectedSpecies() ? html`
-          <${DetailModal} species=${selectedSpecies} county=${activeCounty} canPrev=${canPrevModal} canNext=${canNextModal}
+          <${DetailModal} species=${selectedSpecies} index=${selectedSpeciesIndex} county=${activeCounty} canPrev=${canPrevModal} canNext=${canNextModal}
             onStep=${() => stepModal} onClose=${() => () => setSelectedSpeciesIndex(null)} />` : null}
       </div>
     `;
