@@ -59,6 +59,7 @@
       .safe-html p + p { margin-top: 0.45rem; }
       .safe-html a { color: #047857; text-decoration: underline; }
       .bp-wrap { z-index: 9999; }
+      .bp-img img { object-fit: contain !important; }
     </style>
   </head>
 <body class="min-h-screen bg-stone-50 text-stone-900 antialiased selection:bg-emerald-100 selection:text-emerald-900">
@@ -258,6 +259,29 @@ try {
   };
   const optJson = async (url, fb = null) => {
     try { const r = await fetch(url); return r.ok ? r.json() : fb; } catch { return fb; }
+  };
+
+  const imageSizeCache = new Map();
+  const measureImage = (src) => {
+    if (!src) return Promise.resolve(null);
+    if (imageSizeCache.has(src)) return Promise.resolve(imageSizeCache.get(src));
+    return new Promise((resolve) => {
+      const img = new Image();
+      let done = false;
+      const finish = (dims) => {
+        if (done) return;
+        done = true;
+        if (dims) imageSizeCache.set(src, dims);
+        resolve(dims);
+      };
+      const timer = setTimeout(() => finish(null), 650);
+      img.onload = () => {
+        clearTimeout(timer);
+        finish(img.naturalWidth && img.naturalHeight ? { width: img.naturalWidth, height: img.naturalHeight } : null);
+      };
+      img.onerror = () => { clearTimeout(timer); finish(null); };
+      img.src = src;
+    });
   };
 
   const wikiLimiter = ((max) => {
@@ -653,9 +677,20 @@ try {
   async function fetchSpeciesPage({ placeId, taxonGroup, statusFilter, searchText, pageParam }) {
     const p = new URLSearchParams({ place_id: String(placeId), verifiable: "true", per_page: "24", page: String(pageParam) });
     if (taxonGroup && taxonGroup !== "all") p.set("iconic_taxa", taxonGroup);
-    if (searchText?.trim()) p.set("q", searchText.trim());
     if (statusFilter === "threatened") p.set("threatened", "true");
     if (statusFilter === "native") p.set("native", "true");
+
+    const term = searchText?.trim();
+    if (term) {
+      const taxaJson = await optJson(`https://api.inaturalist.org/v1/taxa/autocomplete?q=${encodeURIComponent(term)}&per_page=20&is_active=true`);
+      const taxonIds = (taxaJson?.results ?? []).map((t) => t.id).filter(Boolean);
+      if (taxonIds.length > 0) {
+        p.set("taxon_id", taxonIds.join(","));
+      } else {
+        return { total_results: 0, page: pageParam, per_page: 24, results: [] };
+      }
+    }
+
     return decode(InatSpeciesPageSchema, await reqJson(`https://api.inaturalist.org/v1/observations/species_counts?${p}`, "iNaturalist species_counts failed"));
   }
 
@@ -699,10 +734,11 @@ try {
     const empty = { fullExtract: null, sections: [], categories: [], extlinks: [], pageInfo: null, mediaItems: [], relatedPages: [] };
     if (!title) return empty;
     const enc = encodeURIComponent(title);
+    const searchTitle = title.replace(/_/g, " ");
     const [qJson, mJson, rJson] = await Promise.all([
       optJson(`https://en.wikipedia.org/w/api.php?action=query&prop=extracts|categories|info|extlinks&explaintext=1&exsectionformat=wiki&redirects=1&clshow=!hidden&cllimit=24&inprop=url&ellimit=15&titles=${enc}&format=json&origin=*`),
       optJson(`https://en.wikipedia.org/api/rest_v1/page/media-list/${enc}`),
-      optJson(`https://en.wikipedia.org/api/rest_v1/page/related/${enc}`),
+      optJson(`https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${encodeURIComponent(`morelike:${searchTitle}`)}&gsrlimit=9&prop=pageimages|description|extracts|info&inprop=url&exintro=1&explaintext=1&exsentences=2&piprop=thumbnail&pithumbsize=160&format=json&origin=*`),
     ]);
     const page = Object.values(qJson?.query?.pages || {})[0];
     let fullExtract = null, sections = [], categories = [], extlinks = [], pageInfo = null;
@@ -747,14 +783,17 @@ try {
       R.filter((m) => isRenderableImage(m.thumb)),
       R.take(16)
     );
+    const currentNorm = searchTitle.toLowerCase();
     const relatedPages = R.pipe(
-      rJson?.pages ?? [],
-      R.filter((p) => p?.title && p.type !== "disambiguation"),
+      Object.values(rJson?.query?.pages || {}),
+      R.sortBy((p) => p.index ?? 999),
+      R.filter((p) => Boolean(p?.title) && p.title.toLowerCase() !== currentNorm),
       R.map((p) => ({
-        title: p.normalizedtitle || p.title.replace(/_/g, " "),
-        description: p.description || "", extract: p.extract || "",
+        title: p.title,
+        description: p.description || "",
+        extract: p.extract || "",
         thumb: p.thumbnail?.source || null,
-        url: p.content_urls?.desktop?.page || `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title)}`,
+        url: p.fullurl || `https://en.wikipedia.org/wiki/${encodeURIComponent(p.title.replace(/\s+/g, "_"))}`,
       })),
       R.take(8)
     );
@@ -949,7 +988,7 @@ try {
     const service = interpret(machine, (s) => setSnap?.({ current: s.machine.current, context: { ...s.context } }));
     const [snap, _setSnap] = createSignal({ current: service.machine.current, context: { ...service.context } });
     setSnap = _setSnap;
-    return [snap, service.send];
+    return [snap, (ev) => service.send(ev)];
   }
 
   const useInfiniteSentinel = (getEl, query, { root, rootMargin } = {}) => {
@@ -999,7 +1038,7 @@ try {
       if (!map || !c) return;
       isSyncing = true;
       try {
-        for (const [lyr] of [[polyLayer], [inatGridLayer], [inatHeatLayer], [gbifAllLayer]]) {
+        for (const lyr of [polyLayer, inatGridLayer, inatHeatLayer, gbifAllLayer]) {
           if (lyr) {
             layerControl?.removeLayer(lyr);
             if (map.hasLayer(lyr)) map.removeLayer(lyr);
@@ -1643,6 +1682,12 @@ try {
     useInfiniteSentinel(() => modalSentinelEl, sightingsQuery, { root: () => modalScrollEl, rootMargin: "240px" });
 
     const wikiHeroUrl = createMemo(() => wikiSummaryData()?.originalimage?.source || wikiSummaryData()?.thumbnail?.source || null);
+    const wikiHeroDims = createMemo(() => {
+      const orig = wikiSummaryData()?.originalimage;
+      const th = wikiSummaryData()?.thumbnail;
+      const ref = orig?.source === wikiHeroUrl() ? orig : th;
+      return ref?.width && ref?.height ? { width: ref.width, height: ref.height } : null;
+    });
     const inatHeroUrl = createMemo(() => taxon().default_photo?.medium_url || taxon().default_photo?.square_url || null);
     const activeHeroUrl = () => {
       if (heroFailed()) {
@@ -1667,17 +1712,25 @@ try {
       ...(gbifData()?.media ?? []).map((m) => ({ ...m, source: "GBIF" })),
     ], (m) => m.src).slice(0, 18));
 
-    const openLightbox = (items, position = 0) => {
+    const openLightbox = async (items, position = 0) => {
       if (!bp || !items?.length) return;
-      bp.open({
-        items: items.map((m) => ({
-          img: m.src || m.img,
-          thumb: m.thumb || m.src || m.img,
+      const target = items[position];
+      const targetSrc = target?.src || target?.img;
+      const measured = (!target?.width || !target?.height) ? await measureImage(targetSrc) : null;
+      const prepared = await Promise.all(items.map(async (m, idx) => {
+        const src = m.src || m.img;
+        const dims = (m.width && m.height)
+          ? { width: m.width, height: m.height }
+          : (idx === position ? measured : imageSizeCache.get(src)) || null;
+        return {
+          img: src,
+          thumb: m.thumb || src,
+          ...(dims ? { width: dims.width, height: dims.height } : {}),
           caption: [m.title, m.source && `Source: ${m.source}`, m.caption].filter(Boolean).join(" · "),
           alt: m.title || commonName(),
-        })),
-        position,
-      });
+        };
+      }));
+      bp.open({ items: prepared, position });
     };
 
     const filteredVernaculars = createMemo(() => {
@@ -1744,7 +1797,11 @@ try {
               <div class="group/hero relative aspect-[4/3] overflow-hidden rounded-xl border border-stone-200 bg-stone-100 shadow-xs">
                 ${() => activeHeroUrl()
                   ? html`
-                    <button type="button" onClick=${() => openLightbox([{ src: activeHeroUrl(), thumb: activeHeroUrl(), title: commonName(), source: imageMode() === "inaturalist" ? "iNaturalist" : "Wikipedia" }], 0)}
+                    <button type="button" onClick=${() => {
+                      const src = activeHeroUrl();
+                      const dims = imageMode() !== "inaturalist" && src === wikiHeroUrl() ? wikiHeroDims() : null;
+                      openLightbox([{ src, thumb: src, ...(dims || {}), title: commonName(), source: imageMode() === "inaturalist" ? "iNaturalist" : "Wikipedia" }], 0);
+                    }}
                       class="block h-full w-full cursor-zoom-in focus:outline-none">
                       <img src=${activeHeroUrl} alt=${commonName} onError=${(e) => { e.currentTarget.onerror = null; setHeroFailed(true); }} class="h-full w-full object-cover transition-transform duration-300 group-hover/hero:scale-103" />
                       <span class="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-stone-900/75 px-2.5 py-1 text-[10px] font-medium text-white opacity-0 transition group-hover/hero:opacity-100">
@@ -2111,45 +2168,29 @@ try {
 
   function WildlifeExplorer() {
     const [machineSnap, send] = useMachine(explorerMachine);
-    const [countyInput, setCountyInput] = createSignal("");
-    const [debouncedCountyInput, setDebouncedCountyInput] = createSignal("");
-    const [countyDropdownOpen, setCountyDropdownOpen] = createSignal(false);
     const [speciesSearchInput, setSpeciesSearchInput] = createSignal("");
-    const [fuzzyFilter, setFuzzyFilter] = createSignal("");
+    const [countySpeciesCache, setCountySpeciesCache] = createSignal([]);
     const [selectedSpeciesIndex, setSelectedSpeciesIndex] = createSignal(null);
     const [resolvingQuickCounty, setResolvingQuickCounty] = createSignal(null);
     const [wikiExpanded, setWikiExpanded] = createSignal(false);
     const [showCountyMap, setShowCountyMap] = createSignal(false);
     const [showTopBtn, setShowTopBtn] = createSignal(false);
-    let gridSentinelEl, countyComboboxEl;
+    let gridSentinelEl;
 
     onSettled(() => {
-      const onDocClick = (e) => {
-        if (countyComboboxEl && !countyComboboxEl.contains(e.target)) setCountyDropdownOpen(false);
-      };
       const onScroll = () => setShowTopBtn(window.scrollY > 650);
-      document.addEventListener("pointerdown", onDocClick);
       window.addEventListener("scroll", onScroll, { passive: true });
-      return () => {
-        document.removeEventListener("pointerdown", onDocClick);
-        window.removeEventListener("scroll", onScroll);
-      };
-    });
-
-    createEffect(() => countyInput(), (v) => {
-      const trimmed = v.trim();
-      setCountyDropdownOpen(trimmed.length >= 2);
-      const t = setTimeout(() => setDebouncedCountyInput(trimmed), 280);
-      return () => clearTimeout(t);
+      return () => window.removeEventListener("scroll", onScroll);
     });
 
     createEffect(() => speciesSearchInput(), (v) => {
-      if (v === machineSnap().context.searchText) return;
+      const trimmed = v.trim();
+      if (trimmed === machineSnap().context.searchText.trim()) return;
       const t = setTimeout(() => {
         const c = machineSnap().context;
-        if (!v.trim() && c.taxonGroup === "all" && c.statusFilter === "all") send("RESET_FILTERS");
-        else send({ type: "SET_SEARCH", searchText: v });
-      }, 350);
+        if (!trimmed && c.taxonGroup === "all" && c.statusFilter === "all") send("RESET_FILTERS");
+        else send({ type: "SET_SEARCH", searchText: trimmed });
+      }, 300);
       return () => clearTimeout(t);
     });
 
@@ -2173,11 +2214,7 @@ try {
     }));
     const countyWiki = () => qVal(countyWikiQuery);
     const countyGbif = () => qVal(countyGbifQuery);
-    const countySearchQuery = useQuery(() => ({
-      queryKey: ["county-search", debouncedCountyInput()],
-      queryFn: () => searchCounties(debouncedCountyInput()),
-      enabled: debouncedCountyInput().length >= 2,
-    }));
+
     const speciesQuery = useInfiniteQuery(() => {
       const c = machineSnap().context;
       return {
@@ -2192,35 +2229,85 @@ try {
       speciesQuery.isPending || speciesQuery.isError ? []
         : R.pipe(speciesQuery.data?.pages ?? [], R.flatMap((p) => p.results), R.uniqueBy((i) => i.taxon.id))
     );
-    const speciesFuse = createMemo(() => new Fuse(allSpecies(), {
-      keys: [
-        { name: "taxon.preferred_common_name", weight: 2 },
-        { name: "taxon.name", weight: 1.8 },
-        { name: "taxon.iconic_taxon_name", weight: 0.8 },
-        { name: "taxon.conservation_status.status_name", weight: 0.6 },
-      ],
-      threshold: 0.35,
-      ignoreLocation: true,
-    }));
-    const displayedSpecies = createMemo(() => {
-      const q = fuzzyFilter().trim();
-      const list = allSpecies();
-      if (!q) return list;
-      return speciesFuse().search(q).map((r) => r.item);
+
+    createEffect(() => activeCounty().id, () => {
+      setCountySpeciesCache([]);
+      setWikiExpanded(false);
     });
+
+    createEffect(allSpecies, (list) => {
+      if (!list.length) return;
+      setCountySpeciesCache((prev) => R.uniqueBy([...prev, ...list], (i) => i.taxon.id));
+    });
+
+    const isLiveTyping = () => speciesSearchInput().trim() !== machineSnap().context.searchText.trim();
+
+    const matchesLocalFilters = (item, c) => {
+      if (c.taxonGroup !== "all" && item.taxon.iconic_taxon_name !== c.taxonGroup) return false;
+      if (c.statusFilter === "native" && !item.taxon.native) return false;
+      if (c.statusFilter === "threatened" && !item.taxon.threatened && !item.taxon.conservation_status) return false;
+      return true;
+    };
+
+    const runFuzzyOverPool = (queryText, pool) => {
+      const c = machineSnap().context;
+      const scoped = pool.filter((item) => matchesLocalFilters(item, c));
+      if (!scoped.length) return [];
+      const fuse = new Fuse(scoped, {
+        keys: [
+          { name: "taxon.preferred_common_name", weight: 2 },
+          { name: "taxon.name", weight: 1.8 },
+          { name: "taxon.iconic_taxon_name", weight: 0.8 },
+          { name: "taxon.conservation_status.status_name", weight: 0.6 },
+        ],
+        threshold: 0.38,
+        ignoreLocation: true,
+      });
+      return fuse.search(queryText).map((r) => r.item);
+    };
+
+    const usingFuzzyFallback = createMemo(() => {
+      const typed = speciesSearchInput().trim();
+      if (!typed) return false;
+      if (isLiveTyping()) return true;
+      return !speciesQuery.isPending && !speciesQuery.isError && allSpecies().length === 0;
+    });
+
+    const displayedSpecies = createMemo(() => {
+      const typed = speciesSearchInput().trim();
+      const loaded = allSpecies();
+      if (!typed) return loaded;
+      if (isLiveTyping()) {
+        const pool = loaded.length ? loaded : countySpeciesCache();
+        return runFuzzyOverPool(typed, pool);
+      }
+      if (loaded.length > 0) return loaded;
+      if (!speciesQuery.isPending && !speciesQuery.isError) {
+        return runFuzzyOverPool(typed, countySpeciesCache());
+      }
+      return [];
+    });
+
     const totalSpeciesCount = createMemo(() => (speciesQuery.isPending || speciesQuery.isError ? 0 : speciesQuery.data?.pages?.[0]?.total_results ?? 0));
 
     createEffect(() => {
       const c = machineSnap().context;
       return [c.county.id, c.taxonGroup, c.statusFilter, c.searchText];
     }, () => { setSelectedSpeciesIndex(null); });
-    createEffect(() => activeCounty().id, () => { setWikiExpanded(false); setFuzzyFilter(""); });
 
     useInfiniteSentinel(() => gridSentinelEl, speciesQuery, { rootMargin: "420px" });
 
+    function selectTaxonGroup(id) {
+      const c = machineSnap().context;
+      const next = id !== "all" && c.taxonGroup === id ? "all" : id;
+      if (next === "all" && c.statusFilter === "all" && !c.searchText.trim()) {
+        send("RESET_FILTERS");
+      } else {
+        send({ type: "SET_TAXON", taxonGroup: next });
+      }
+    }
+
     async function selectPlaceRecord(place) {
-      setCountyDropdownOpen(false);
-      setCountyInput(""); setDebouncedCountyInput("");
       send({ type: "SET_COUNTY", county: await fetchCountyDetails(place.id) });
     }
     async function handleQuickCounty(label) {
@@ -2247,14 +2334,14 @@ try {
     const canPrevModal = () => selectedSpeciesIndex() > 0 && selectedSpeciesIndex() !== null;
     const canNextModal = () => {
       const idx = selectedSpeciesIndex();
-      return idx !== null && (idx < displayedSpecies().length - 1 || (!fuzzyFilter().trim() && Boolean(speciesQuery.hasNextPage)));
+      return idx !== null && (idx < displayedSpecies().length - 1 || (!usingFuzzyFallback() && Boolean(speciesQuery.hasNextPage)));
     };
     async function stepModal(delta) {
       const idx = selectedSpeciesIndex();
       if (idx === null) return;
       const next = idx + delta;
       if (next >= 0 && next < displayedSpecies().length) setSelectedSpeciesIndex(next);
-      else if (delta > 0 && !fuzzyFilter().trim() && speciesQuery.hasNextPage && !speciesQuery.isFetchingNextPage) {
+      else if (delta > 0 && !usingFuzzyFallback() && speciesQuery.hasNextPage && !speciesQuery.isFetchingNextPage) {
         await speciesQuery.fetchNextPage();
         if (next < displayedSpecies().length) setSelectedSpeciesIndex(next);
       }
@@ -2327,48 +2414,17 @@ try {
                 </div>
               </div>` : null}
 
-            <div class="grid items-center gap-3 md:grid-cols-12">
-              <div ref=${(el) => (countyComboboxEl = el)} class="relative md:col-span-5">
-                <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-stone-400">
-                  <${Icon} name="lucide:map-pin" size="14" />
-                </span>
-                <input type="search" value=${countyInput}
-                  onInput=${(e) => setCountyInput(e.currentTarget.value)}
-                  onFocus=${() => { if (countyInput().trim().length >= 2) setCountyDropdownOpen(true); }}
-                  onKeyDown=${(e) => {
-                    if (e.key === "Escape") setCountyDropdownOpen(false);
-                    else if (e.key === "Enter") {
-                      const first = countySearchQuery.data?.[0];
-                      if (first) { e.preventDefault(); selectPlaceRecord(first); }
-                    }
-                  }}
-                  placeholder="Switch county (e.g. Dallas County, Travis County, Boulder County)…"
-                  class="h-9 w-full rounded-full border border-stone-300 bg-stone-50/70 pr-4 pl-8 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs transition focus:border-emerald-600 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:text-sm" />
-                ${() => countyDropdownOpen() && debouncedCountyInput().length >= 2 ? html`
-                  <div class="absolute z-40 mt-1.5 max-h-72 w-full overflow-y-auto rounded-xl border border-stone-200 bg-white p-1.5 shadow-xl">
-                    ${() => countySearchQuery.isPending
-                      ? html`<p class="p-2 text-xs text-stone-500">Searching places…</p>`
-                      : !(countySearchQuery.data ?? []).length
-                        ? html`<p class="p-2 text-xs text-stone-500">No matching counties found.</p>`
-                        : html`<${For} each=${() => countySearchQuery.data ?? []}>${() => (place) => html`
-                            <button type="button" onClick=${() => selectPlaceRecord(place)} class="flex w-full cursor-pointer items-center justify-between rounded-lg px-3 py-2 text-left text-xs transition-colors hover:bg-emerald-50">
-                              <span class="font-medium text-stone-800">${place.display_name || place.name}</span>
-                              <span class="rounded bg-stone-100 px-1.5 py-0.5 text-[10px] font-medium text-stone-600">${place.place_type === 9 ? "County" : "Place"}</span>
-                            </button>`}<//>`}
-                  </div>` : null}
-              </div>
-              <div class="flex flex-wrap items-center gap-1.5 md:col-span-7">
-                <span class="mr-1 text-xs font-medium text-stone-500">Quick counties:</span>
-                <${For} each=${QUICK_COUNTIES}>
-                  ${() => (label) => html`
-                    <${Button}
-                      variant=${() => (isQuickCountyActive(label) ? "primary" : "outline")}
-                      disabled=${() => resolvingQuickCounty() === label}
-                      class="rounded-full px-3 py-1 text-xs"
-                      onClick=${() => handleQuickCounty(label)}
-                    >${() => (resolvingQuickCounty() === label ? "Loading…" : label)}<//>`}
-                <//>
-              </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="mr-1 text-xs font-medium text-stone-500">Counties:</span>
+              <${For} each=${QUICK_COUNTIES}>
+                ${() => (label) => html`
+                  <${Button}
+                    variant=${() => (isQuickCountyActive(label) ? "primary" : "outline")}
+                    disabled=${() => resolvingQuickCounty() === label}
+                    class="rounded-full px-3 py-1 text-xs"
+                    onClick=${() => handleQuickCounty(label)}
+                  >${() => (resolvingQuickCounty() === label ? "Loading…" : label)}<//>`}
+              <//>
             </div>
           </div>
         </header>
@@ -2377,15 +2433,22 @@ try {
           <div class="mx-auto max-w-7xl space-y-2.5 px-4 py-3.5 sm:px-6">
             <div class="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
               <div class="no-scrollbar flex gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap sm:overflow-visible sm:pb-0">
-                <${For} each=${TAXON_GROUPS}>
-                  ${() => (g) => html`
-                    <${Button} variant=${() => (machineSnap().context.taxonGroup === g.id ? "primary" : "outline")} class="shrink-0 rounded-full px-3 py-1.5 text-xs"
-                      onClick=${() => {
-                        const c = machineSnap().context;
-                        if (g.id === "all" && c.statusFilter === "all" && !c.searchText.trim()) send("RESET_FILTERS");
-                        else send({ type: "SET_TAXON", taxonGroup: g.id });
-                      }}><span>${g.icon}</span><span>${g.label}</span><//>`}
-                <//>
+                ${TAXON_GROUPS.map((g) => html`
+                  <button
+                    type="button"
+                    aria-pressed=${() => machineSnap().context.taxonGroup === g.id}
+                    onClick=${() => selectTaxonGroup(g.id)}
+                    class=${() => cn(
+                      "inline-flex shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors duration-150 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/40",
+                      machineSnap().context.taxonGroup === g.id
+                        ? "border-stone-900 bg-stone-900 text-white shadow-2xs hover:border-emerald-800 hover:bg-emerald-800"
+                        : "border-stone-300 bg-white text-stone-700 shadow-2xs hover:border-stone-400 hover:bg-stone-100 hover:text-stone-950"
+                    )}
+                  >
+                    <span>${g.icon}</span>
+                    <span>${g.label}</span>
+                  </button>
+                `)}
               </div>
               <div class="flex flex-wrap items-center gap-2">
                 <div class="relative">
@@ -2393,16 +2456,9 @@ try {
                     <${Icon} name="lucide:search" size="13" />
                   </span>
                   <input type="search" value=${speciesSearchInput} onInput=${(e) => setSpeciesSearchInput(e.currentTarget.value)}
-                    placeholder="API search species…"
-                    class="h-8 w-44 rounded-lg border border-stone-300 bg-white pr-2.5 pl-7 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-48" />
-                </div>
-                <div class="relative">
-                  <span class="pointer-events-none absolute inset-y-0 left-2.5 flex items-center text-emerald-600">
-                    <${Icon} name="lucide:sparkles" size="13" />
-                  </span>
-                  <input type="search" value=${fuzzyFilter} onInput=${(e) => setFuzzyFilter(e.currentTarget.value)}
-                    placeholder="Fuse.js fuzzy refine…"
-                    class="h-8 w-44 rounded-lg border border-stone-300 bg-white pr-2.5 pl-7 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-48" />
+                    placeholder="Search species (name or scientific)…"
+                    title="Searches all county species via iNaturalist taxa, with instant Fuse.js fuzzy fallback for typos"
+                    class="h-8 w-56 rounded-lg border border-stone-300 bg-white pr-2.5 pl-7 text-xs text-stone-900 placeholder:text-stone-400 shadow-2xs focus:border-emerald-600 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 sm:w-64" />
                 </div>
                 <select value=${() => machineSnap().context.statusFilter}
                   onChange=${(e) => {
@@ -2415,8 +2471,8 @@ try {
                   <option value="native">Native Only</option>
                   <option value="threatened">Threatened Only</option>
                 </select>
-                ${() => hasActiveFilters(machineSnap().context) || fuzzyFilter().trim() ? html`
-                  <${Button} variant="secondary" class="h-8 px-2.5 text-xs" onClick=${() => { setSpeciesSearchInput(""); setFuzzyFilter(""); send("RESET_FILTERS"); }}>
+                ${() => hasActiveFilters(machineSnap().context) || speciesSearchInput().trim() ? html`
+                  <${Button} variant="secondary" class="h-8 px-2.5 text-xs" onClick=${() => { setSpeciesSearchInput(""); send("RESET_FILTERS"); }}>
                     <${Icon} name="lucide:rotate-ccw" size="12" /> Reset
                   <//>` : null}
               </div>
@@ -2424,16 +2480,18 @@ try {
             <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-stone-500">
               <span>
                 Showing <strong class="text-stone-800">${() => displayedSpecies().length}</strong>
-                ${() => (fuzzyFilter().trim() ? html` fuzzy matches (of ${allSpecies().length} loaded)` : null)}
-                {" "}of <strong class="text-stone-800">${() => totalSpeciesCount().toLocaleString()}</strong> species in <strong class="text-stone-800">${() => activeCounty().name}</strong>
+                ${() => (usingFuzzyFallback()
+                  ? html` fuzzy matches (Fuse.js over cached county species)`
+                  : html` of <strong class="text-stone-800">${() => totalSpeciesCount().toLocaleString()}</strong> species`)}
+                {" "}in <strong class="text-stone-800">${() => activeCounty().name}</strong>
               </span>
-              <span class="font-mono text-[11px] text-stone-400">state: ${() => machineSnap().current} · place_id: ${() => activeCounty().id}</span>
+              <span class="font-mono text-[11px] text-stone-400">state: ${() => machineSnap().current} · taxon: ${() => machineSnap().context.taxonGroup} · place_id: ${() => activeCounty().id}</span>
             </div>
           </div>
         </section>
 
         <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6">
-          ${() => speciesQuery.isPending
+          ${() => speciesQuery.isPending && !isLiveTyping()
             ? html`<div class="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"><${For} each=${Array.from({ length: 12 })}>${() => () => html`
                 <div class="overflow-hidden rounded-2xl border border-stone-200 bg-white">
                   <div class="shimmer-bg aspect-[4/3] w-full"></div>
@@ -2447,8 +2505,8 @@ try {
                       <${Icon} name="lucide:search-x" size="20" />
                     </div>
                     <p class="mt-3 text-sm font-semibold text-stone-700">No species matched those filters in ${() => activeCounty().name}.</p>
-                    <p class="mt-1 text-xs text-stone-500">Try clearing the search / fuzzy query or switching to All Wildlife.</p>
-                    ${() => hasActiveFilters(machineSnap().context) || fuzzyFilter().trim() ? html`<${Button} variant="outline" class="mt-4" onClick=${() => { setSpeciesSearchInput(""); setFuzzyFilter(""); send("RESET_FILTERS"); }}>Reset All Filters<//>` : null}
+                    <p class="mt-1 text-xs text-stone-500">Try clearing the search query or switching to All Wildlife.</p>
+                    ${() => hasActiveFilters(machineSnap().context) || speciesSearchInput().trim() ? html`<${Button} variant="outline" class="mt-4" onClick=${() => { setSpeciesSearchInput(""); send("RESET_FILTERS"); }}>Reset All Filters<//>` : null}
                   </div>`
                 : html`<div class="grid gap-5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4"><${For} each=${displayedSpecies}>${() => (item) => html`
                     <${SpeciesCard} item=${item} onSelect=${() => (picked) => {
@@ -2459,7 +2517,7 @@ try {
           <div ref=${(el) => (gridSentinelEl = el)} class="mt-8 flex flex-col items-center justify-center gap-3 py-6 text-xs text-stone-500">
             ${() => speciesQuery.isFetchingNextPage
               ? html`<div class="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-4 py-2 font-medium text-emerald-800"><span class="inline-block h-2 w-2 animate-ping rounded-full bg-emerald-600"></span>Loading more species & Wikipedia thumbnails…</div>`
-              : !speciesQuery.isPending && !fuzzyFilter().trim() && speciesQuery.hasNextPage
+              : !speciesQuery.isPending && !usingFuzzyFallback() && speciesQuery.hasNextPage
                 ? html`<${Button} variant="outline" onClick=${() => speciesQuery.fetchNextPage()}>Load more species (${() => (totalSpeciesCount() - allSpecies().length).toLocaleString()} remaining)<//>`
                 : !speciesQuery.isPending && displayedSpecies().length > 0
                   ? html`<span>End of observed species list for ${() => activeCounty().name}.</span>` : null}
